@@ -359,7 +359,7 @@ export class LiveFinancialService {
       t.invoice(invoice.number),
     );
     const lines = [
-      `${display(invoice.number)} — ${invoice.type} / ${invoice.kind} — ${invoice.status} — ${display(invoice.third_party_name)}. ${source}`,
+      `${display(invoice.number)} — ${t.invoiceHeadline(invoice.type, invoice.kind, invoice.status)} — ${display(invoice.third_party_name)}. ${source}`,
       t.invoiceDates(
         invoice.invoice_date,
         invoice.due_date ?? t.notProvided,
@@ -417,12 +417,17 @@ export class LiveFinancialService {
     citation: string,
     t: LiveFinancialText,
   ): string {
-    return t.paymentLine(
-      display(payment.reference ?? payment.id),
-      payment.payment_date,
+    const labels = t.paymentLabels(
       payment.direction,
       payment.method,
       payment.status,
+    );
+    return t.paymentLine(
+      display(payment.reference ?? payment.id),
+      payment.payment_date,
+      labels.direction,
+      labels.method,
+      labels.status,
       payment.amount,
       payment.allocated_amount,
       payment.instrument_status,

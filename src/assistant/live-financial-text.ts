@@ -2,7 +2,8 @@ import type { AnswerLanguage } from './assistant-language';
 
 /**
  * Texts of the read-only accounting answers, in the language of the question.
- * Amounts, numbers, dates and status codes stay exactly as recorded.
+ * Amounts, numbers and dates stay exactly as recorded; invoice type and status
+ * are shown as readable labels in the language of the question.
  */
 export interface LiveFinancialText {
   forbidden: string;
@@ -15,6 +16,12 @@ export interface LiveFinancialText {
   partyBalances: (name: string) => string;
   allBalances: string;
   invoice: (number: string) => string;
+  invoiceHeadline: (type: string, kind: string, status: string) => string;
+  paymentLabels: (
+    direction: string,
+    method: string,
+    status: string,
+  ) => { direction: string; method: string; status: string };
   creditNote: (number: string) => string;
   payment: (reference: string) => string;
   statements: (year: number) => string;
@@ -135,6 +142,44 @@ const FR: LiveFinancialText = {
   partyBalances: (name) => `Soldes de ${name}`,
   allBalances: 'Soldes clients et fournisseurs',
   invoice: (number) => `Facture ${number}`,
+  paymentLabels: (direction, method, status) => ({
+    direction:
+      (
+        {
+          ENCAISSEMENT: 'encaissement',
+          DECAISSEMENT: 'décaissement',
+        } as Record<string, string>
+      )[direction] ?? direction,
+    method:
+      (
+        {
+          virement: 'virement',
+          chèque: 'chèque',
+          cheque: 'chèque',
+          espèces: 'espèces',
+          especes: 'espèces',
+          traite: 'traite',
+          carte: 'carte',
+        } as Record<string, string>
+      )[method.trim().toLowerCase()] ?? method,
+    status:
+      (
+        {
+          BROUILLON: 'brouillon',
+          COMPTABILISE: 'comptabilisé',
+          ANNULE: 'annulé',
+        } as Record<string, string>
+      )[status] ?? status,
+  }),
+  invoiceHeadline: (type, kind, status) =>
+    `${kind === 'AVOIR' ? 'Avoir' : 'Facture'} ${type === 'ACHAT' ? 'd’achat' : 'de vente'} — ${
+      {
+        BROUILLON: 'brouillon',
+        VALIDEE: 'validée',
+        COMPTABILISEE: 'comptabilisée',
+        ANNULEE: 'annulée',
+      }[status] ?? status
+    }`,
   creditNote: (number) => `Avoir ${number}`,
   payment: (reference) => `Règlement ${reference}`,
   statements: (year) => `États financiers ${year}`,
@@ -235,6 +280,44 @@ const EN: LiveFinancialText = {
   partyBalances: (name) => `Balances of ${name}`,
   allBalances: 'Customer and supplier balances',
   invoice: (number) => `Invoice ${number}`,
+  paymentLabels: (direction, method, status) => ({
+    direction:
+      (
+        { ENCAISSEMENT: 'receipt', DECAISSEMENT: 'disbursement' } as Record<
+          string,
+          string
+        >
+      )[direction] ?? direction,
+    method:
+      (
+        {
+          virement: 'bank transfer',
+          chèque: 'cheque',
+          cheque: 'cheque',
+          espèces: 'cash',
+          especes: 'cash',
+          traite: 'bill of exchange',
+          carte: 'card',
+        } as Record<string, string>
+      )[method.trim().toLowerCase()] ?? method,
+    status:
+      (
+        {
+          BROUILLON: 'draft',
+          COMPTABILISE: 'posted',
+          ANNULE: 'cancelled',
+        } as Record<string, string>
+      )[status] ?? status,
+  }),
+  invoiceHeadline: (type, kind, status) =>
+    `${type === 'ACHAT' ? 'Purchase' : 'Sales'} ${kind === 'AVOIR' ? 'credit note' : 'invoice'} — ${
+      {
+        BROUILLON: 'draft',
+        VALIDEE: 'validated',
+        COMPTABILISEE: 'posted',
+        ANNULEE: 'cancelled',
+      }[status] ?? status
+    }`,
   creditNote: (number) => `Credit note ${number}`,
   payment: (reference) => `Payment ${reference}`,
   statements: (year) => `Financial statements ${year}`,
@@ -331,6 +414,40 @@ const AR: LiveFinancialText = {
   partyBalances: (name) => `أرصدة ${name}`,
   allBalances: 'أرصدة الحرفاء والمزوّدين',
   invoice: (number) => `فاتورة ${number}`,
+  paymentLabels: (direction, method, status) => ({
+    direction:
+      (
+        { ENCAISSEMENT: 'تحصيل', DECAISSEMENT: 'صرف' } as Record<string, string>
+      )[direction] ?? direction,
+    method:
+      (
+        {
+          virement: 'تحويل بنكي',
+          chèque: 'شيك',
+          cheque: 'شيك',
+          espèces: 'نقدًا',
+          especes: 'نقدًا',
+          traite: 'كمبيالة',
+          carte: 'بطاقة',
+        } as Record<string, string>
+      )[method.trim().toLowerCase()] ?? method,
+    status:
+      (
+        { BROUILLON: 'مسودة', COMPTABILISE: 'مرحّل', ANNULE: 'ملغى' } as Record<
+          string,
+          string
+        >
+      )[status] ?? status,
+  }),
+  invoiceHeadline: (type, kind, status) =>
+    `${kind === 'AVOIR' ? 'إشعار دائن' : 'فاتورة'} ${type === 'ACHAT' ? 'شراء' : 'بيع'} — ${
+      {
+        BROUILLON: 'مسودة',
+        VALIDEE: 'مصادق عليها',
+        COMPTABILISEE: 'مرحّلة',
+        ANNULEE: 'ملغاة',
+      }[status] ?? status
+    }`,
   creditNote: (number) => `فاتورة تعديل ${number}`,
   payment: (reference) => `دفعة ${reference}`,
   statements: (year) => `القوائم المالية ${year}`,

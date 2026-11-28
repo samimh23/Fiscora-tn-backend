@@ -330,7 +330,7 @@ describe('LiveFinancialService invoice/payment details', () => {
       invoiceNumber: 'A-001',
     });
     expect(result.answer).toContain('solde signé 60.000');
-    expect(result.answer).toContain('ANNULE');
+    expect(result.answer).toContain('décaissement — virement — annulé');
     expect(result.answer).toContain('ANNULATION_SAISIE');
     expect(result.answer).toContain('Avoir AV-1 : 10.000');
     expect(result.citations.map((citation) => citation.kind)).toEqual([
