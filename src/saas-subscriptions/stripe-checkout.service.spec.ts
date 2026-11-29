@@ -36,6 +36,8 @@ function setup(
   const sql: string[] = [];
   const query = jest.fn((text: string) => {
     sql.push(text);
+    if (text.includes('"current_period_start_utc" AS "start"'))
+      return Promise.resolve([{ start: '2026-11-29', end: '2026-12-29' }]);
     if (
       text.includes('FROM "accounting"."saas_plans"') &&
       text.includes('"is_public"')
@@ -54,8 +56,9 @@ function setup(
       return Promise.resolve(options.alreadyApplied ? [{ id: 'inv-0' }] : []);
     if (text.includes('FROM "accounting"."saas_plans"'))
       return Promise.resolve([{ id: 'plan-pro' }]);
+    // TypeORM returns [rows, affected] for an UPDATE on PostgreSQL.
     if (text.includes('UPDATE "accounting"."organization_subscriptions"'))
-      return Promise.resolve([{ start: '2026-11-29', end: '2026-12-29' }]);
+      return Promise.resolve([[], 1]);
     if (text.includes('INSERT INTO "accounting"."saas_subscription_invoices"'))
       return Promise.resolve([{ id: 'inv-1' }]);
     return Promise.resolve([]);
@@ -142,6 +145,8 @@ describe('StripeCheckoutService', () => {
     expect(invoiceCall[1]).toEqual(
       expect.arrayContaining(['149.000', 'PAYEE', 'cs_test_a1b2c3d4e5f6']),
     );
+    // The invoice carries the new subscription period, never an empty one.
+    expect(invoiceCall[1].slice(3, 5)).toEqual(['2026-11-29', '2026-12-29']);
     expect(sql.some((text) => text.includes('"audit_logs"'))).toBe(true);
   });
 

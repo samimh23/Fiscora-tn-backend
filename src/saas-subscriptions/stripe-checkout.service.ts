@@ -172,7 +172,7 @@ export class StripeCheckoutService {
       );
       if (!plan) throw new NotFoundException('Offre introuvable.');
 
-      const [period] = await manager.query<Row[]>(
+      await manager.query(
         `
           UPDATE "accounting"."organization_subscriptions"
           SET "plan_id" = $2::uuid, "status" = $3, "billing_cycle" = $4,
@@ -181,8 +181,6 @@ export class StripeCheckoutService {
               "current_period_end_utc" = now() + $5::interval,
               "cancel_at_period_end" = false, "updated_at_utc" = now()
           WHERE "id" = $1::uuid
-          RETURNING "current_period_start_utc" AS "start",
-                    "current_period_end_utc" AS "end"
         `,
         [
           subscription.id,
@@ -191,6 +189,16 @@ export class StripeCheckoutService {
           annual ? SaasBillingCycle.Annual : SaasBillingCycle.Monthly,
           annual ? '1 year' : '1 month',
         ],
+      );
+      // Read the new period back: an UPDATE through TypeORM returns [rows, count], not rows.
+      const [period] = await manager.query<Row[]>(
+        `
+          SELECT "current_period_start_utc" AS "start",
+                 "current_period_end_utc" AS "end"
+          FROM "accounting"."organization_subscriptions"
+          WHERE "id" = $1::uuid
+        `,
+        [subscription.id],
       );
       const number = `FSC-${new Date().getUTCFullYear()}-${Date.now().toString().slice(-9)}`;
       const [invoice] = await manager.query<Row[]>(
