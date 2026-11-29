@@ -5,7 +5,8 @@ import helmet from 'helmet';
 import { AppModule } from './app.module';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  // rawBody keeps the exact bytes Stripe signed, for webhook verification.
+  const app = await NestFactory.create(AppModule, { rawBody: true });
   app.use(helmet({ contentSecurityPolicy: false }));
   const allowedOrigins = (
     process.env.CORS_ALLOWED_ORIGINS ??

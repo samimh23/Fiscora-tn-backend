@@ -160,3 +160,12 @@ export class RecordSaasPaymentDto {
   @Length(8, 500)
   reason!: string;
 }
+
+export class CreateStripeCheckoutDto {
+  @IsString()
+  @Length(2, 40)
+  planCode!: string;
+
+  @IsEnum(SaasBillingCycle)
+  billingCycle!: SaasBillingCycle;
+}

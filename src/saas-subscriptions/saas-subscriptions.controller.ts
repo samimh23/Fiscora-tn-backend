@@ -1,13 +1,19 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
+  Headers,
+  HttpCode,
   Param,
   ParseUUIDPipe,
   Patch,
   Post,
+  Req,
   UseGuards,
 } from '@nestjs/common';
+import type { RawBodyRequest } from '@nestjs/common';
+import type { Request } from 'express';
 import { AuthGuard } from '@nestjs/passport';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import type { JwtUser } from '../common/auth.types';
@@ -19,11 +25,13 @@ import { PermissionNames } from '../database/permissions';
 import {
   CreateSaasInvoiceDto,
   CreateSaasPlanDto,
+  CreateStripeCheckoutDto,
   RecordSaasPaymentDto,
   UpdateOrganizationSubscriptionDto,
   UpdateSaasPlanDto,
 } from './dto';
 import { SaasSubscriptionsService } from './saas-subscriptions.service';
+import { StripeCheckoutService } from './stripe-checkout.service';
 
 @ApiTags('Abonnements Fiscora - administration')
 @ApiBearerAuth()
@@ -94,7 +102,10 @@ export class PlatformSaasSubscriptionsController {
 @UseGuards(AuthGuard('jwt'), PermissionGuard)
 @Controller('api/organizations/:organizationId/subscription')
 export class OrganizationSubscriptionController {
-  constructor(private readonly service: SaasSubscriptionsService) {}
+  constructor(
+    private readonly service: SaasSubscriptionsService,
+    private readonly checkouts: StripeCheckoutService,
+  ) {}
 
   @Get()
   @RequirePermission(PermissionNames.OrganizationManage)
@@ -118,5 +129,42 @@ export class OrganizationSubscriptionController {
   @RequirePermission(PermissionNames.OrganizationManage)
   plans() {
     return this.service.plans(true);
+  }
+
+  @Post('checkout')
+  @RequirePermission(PermissionNames.OrganizationManage)
+  checkout(
+    @CurrentUser() user: JwtUser,
+    @Param('organizationId', ParseUUIDPipe) organizationId: string,
+    @Body() dto: CreateStripeCheckoutDto,
+  ) {
+    return this.checkouts.createCheckout(user, organizationId, dto);
+  }
+
+  @Post('checkout/:sessionId/confirm')
+  @RequirePermission(PermissionNames.OrganizationManage)
+  confirmCheckout(
+    @Param('organizationId', ParseUUIDPipe) organizationId: string,
+    @Param('sessionId') sessionId: string,
+  ) {
+    if (!/^cs_(test|live)_[A-Za-z0-9]{10,200}$/.test(sessionId))
+      throw new BadRequestException('Session de paiement invalide.');
+    return this.checkouts.confirm(organizationId, sessionId);
+  }
+}
+
+/** Stripe calls this endpoint; the signature replaces user authentication. */
+@ApiTags('Paiement en ligne')
+@Controller('api/stripe')
+export class StripeWebhookController {
+  constructor(private readonly checkouts: StripeCheckoutService) {}
+
+  @Post('webhook')
+  @HttpCode(200)
+  webhook(
+    @Req() request: RawBodyRequest<Request>,
+    @Headers('stripe-signature') signature?: string,
+  ) {
+    return this.checkouts.handleWebhook(request.rawBody, signature);
   }
 }

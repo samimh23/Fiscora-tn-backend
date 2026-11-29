@@ -7,15 +7,23 @@ import { OrganizationMembership } from '../database/entities';
 import {
   OrganizationSubscriptionController,
   PlatformSaasSubscriptionsController,
+  StripeWebhookController,
 } from './saas-subscriptions.controller';
 import { SaasSubscriptionsService } from './saas-subscriptions.service';
+import { StripeCheckoutService } from './stripe-checkout.service';
 
 @Module({
   imports: [AuthModule, TypeOrmModule.forFeature([OrganizationMembership])],
   controllers: [
     PlatformSaasSubscriptionsController,
     OrganizationSubscriptionController,
+    StripeWebhookController,
   ],
-  providers: [SaasSubscriptionsService, PlatformAdminGuard, PermissionGuard],
+  providers: [
+    SaasSubscriptionsService,
+    StripeCheckoutService,
+    PlatformAdminGuard,
+    PermissionGuard,
+  ],
 })
 export class SaasSubscriptionsModule {}
