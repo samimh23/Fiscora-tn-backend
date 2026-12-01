@@ -1,5 +1,7 @@
+import { generateKeyPairSync, X509Certificate } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import forge from 'node-forge';
 import { validateXML } from 'xmllint-wasm';
 import {
   BusinessInvoiceKind,
@@ -16,6 +18,13 @@ import {
   teifProblems,
   type TeifExportInput,
 } from './teif';
+import {
+  checkTeifSignature,
+  issuerSerialV2,
+  readPkcs12,
+  signTeif,
+  TeifSignatureError,
+} from './teif-signature';
 
 const schema = readFileSync(
   join(__dirname, 'teif-schema', 'teif-1.8.8-withoutSig.xsd'),
@@ -265,5 +274,145 @@ describe('TEIF export', () => {
     expect(percent('0.12500')).toBe('12.5');
     expect(percent('0.00000')).toBe('0');
     expect(percent(null)).toBe('0');
+  });
+});
+
+const fixture = (name: string) =>
+  readFileSync(join(__dirname, 'teif-schema', name), 'utf8');
+
+/** A PKCS#12 file with a self-signed test certificate (not accepted by TTN). */
+function testCertificate(
+  password: string,
+  validity = { from: new Date('2026-01-01'), to: new Date('2027-01-01') },
+) {
+  const pair = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const privateKey = forge.pki.privateKeyFromPem(
+    pair.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(),
+  );
+  const cert = forge.pki.createCertificate();
+  cert.publicKey = forge.pki.publicKeyFromPem(
+    pair.publicKey.export({ type: 'spki', format: 'pem' }).toString(),
+  );
+  cert.serialNumber = '0a1b2c3d';
+  cert.validity.notBefore = validity.from;
+  cert.validity.notAfter = validity.to;
+  const name = [
+    { name: 'commonName', value: 'Atlas Commerce SARL (test)' },
+    { name: 'countryName', value: 'TN' },
+  ];
+  cert.setSubject(name);
+  cert.setIssuer(name);
+  cert.sign(privateKey, forge.md.sha256.create());
+  const p12 = forge.pkcs12.toPkcs12Asn1(privateKey, [cert], password, {
+    algorithm: '3des',
+  });
+  return Buffer.from(forge.asn1.toDer(p12).getBytes(), 'binary');
+}
+
+describe('TEIF signature', () => {
+  const now = new Date('2026-09-08T10:15:00Z');
+  const p12 = testCertificate('test-pass');
+  const signed = signTeif(
+    buildTeifXml(input()),
+    readPkcs12(p12, 'test-pass', now),
+    now,
+  );
+
+  it('verifies TTN’s own signed example the same way TTN computes it', () => {
+    const example = fixture('ttn-signed-example.xml');
+    expect(checkTeifSignature(example)).toMatchObject({
+      documentDigest: true,
+      propertiesDigest: true,
+      signatureValue: true,
+    });
+    const certificate = new X509Certificate(
+      Buffer.from(
+        /<ds:X509Certificate>([^<]+)</.exec(example)![1].replace(/\s+/g, ''),
+        'base64',
+      ),
+    );
+    expect(example).toContain(
+      `<xades:IssuerSerialV2>${issuerSerialV2(certificate)}</xades:IssuerSerialV2>`,
+    );
+  });
+
+  it('signs an export so that both digests and the signature verify', () => {
+    expect(checkTeifSignature(signed)).toEqual({
+      documentDigest: true,
+      propertiesDigest: true,
+      signatureValue: true,
+      signer: 'CN=Atlas Commerce SARL (test), C=TN',
+    });
+  });
+
+  it('follows the TTN supplier signature structure', async () => {
+    expect(signed).toContain(
+      '<ds:Signature xmlns:ds="http://www.w3.org/2000/09/xmldsig#" Id="SigFrs">',
+    );
+    expect(signed).toContain(
+      '<ds:CanonicalizationMethod Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"/>',
+    );
+    expect(signed).toContain(
+      '<ds:SignatureMethod Algorithm="http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"/>',
+    );
+    expect(signed).toContain(
+      '<ds:XPath>not(ancestor-or-self::ds:Signature)</ds:XPath>',
+    );
+    expect(signed).toContain(
+      '<ds:XPath>not(ancestor-or-self::RefTtnVal)</ds:XPath>',
+    );
+    expect(signed).toContain('URI="#xades-SigFrs"');
+    expect(signed).toContain(
+      '<xades:SigningTime>2026-09-08T10:15:00Z</xades:SigningTime>',
+    );
+    expect(signed).toContain(
+      '<xades:Identifier Qualifier="OIDasURN">urn:2.16.788.1.2.1</xades:Identifier>',
+    );
+    expect(signed.endsWith('</ds:Signature></TEIF>\n')).toBe(true);
+
+    const result = await validateXML({
+      xml: { fileName: 'signed.xml', contents: signed },
+      schema: {
+        fileName: 'teif.xsd',
+        contents: fixture('teif-1.8.8-withSig.xsd'),
+      },
+      preload: {
+        fileName: 'xmldsig-core-schema.xsd',
+        contents: fixture('xmldsig-core-schema.xsd'),
+      },
+    });
+    expect(result.errors.map((error) => error.message)).toEqual([]);
+    expect(result.valid).toBe(true);
+  });
+
+  it('detects any change made after signing', () => {
+    const amount = checkTeifSignature(
+      signed.replace('>1189.710<', '>1189.000<'),
+    );
+    expect(amount.documentDigest).toBe(false);
+
+    const time = checkTeifSignature(
+      signed.replace('2026-09-08T10:15:00Z', '2026-09-09T10:15:00Z'),
+    );
+    expect(time.propertiesDigest).toBe(false);
+  });
+
+  it('refuses a wrong password, an expired certificate or a signed file', () => {
+    expect(() => readPkcs12(p12, 'wrong', now)).toThrow(
+      'Le certificat ne peut pas être ouvert : vérifiez le fichier .p12 et son mot de passe.',
+    );
+    expect(() =>
+      readPkcs12(Buffer.from('not a certificate'), 'x', now),
+    ).toThrow(TeifSignatureError);
+    const expired = testCertificate('pass', {
+      from: new Date('2024-01-01'),
+      to: new Date('2025-01-01'),
+    });
+    expect(() => readPkcs12(expired, 'pass', now)).toThrow(
+      'Le certificat de signature a expiré ou n’est pas encore valide.',
+    );
+    expect(() =>
+      signTeif(signed, readPkcs12(p12, 'test-pass', now), now),
+    ).toThrow('La facture TEIF est déjà signée.');
   });
 });

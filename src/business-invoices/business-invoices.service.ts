@@ -44,6 +44,7 @@ import { DossiersService } from '../dossiers/dossiers.service';
 import { FiscalSettingsService } from '../fiscal-settings/fiscal-settings.service';
 import { SaveBusinessInvoiceDto } from './dto';
 import { buildTeifXml, teifProblems } from './teif';
+import { readPkcs12, signTeif, TeifSignatureError } from './teif-signature';
 import { PeriodLockService } from '../period-closing/period-lock.service';
 import { SystemRoleNames } from '../database/permissions';
 import { autoLetterInvoice } from '../common/invoice-lettrage';
@@ -1147,6 +1148,41 @@ export class BusinessInvoicesService {
       fileName: `teif-${invoice.number.replace(/[^\w.-]+/g, '_')}.xml`,
       xml: buildTeifXml(input),
     };
+  }
+
+  /**
+   * TEIF file signed with the company certificate (PKCS#12) provided for this
+   * request only. Neither the certificate nor its password is stored.
+   */
+  async signedTeifExport(
+    organizationId: string,
+    dossierId: string,
+    invoiceId: string,
+    userId: string,
+    certificate: Buffer | undefined,
+    password: string,
+  ) {
+    if (!certificate?.length)
+      throw new BadRequestException(
+        'Choisissez le fichier du certificat de signature (.p12 ou .pfx).',
+      );
+    const { fileName, xml } = await this.teifExport(
+      organizationId,
+      dossierId,
+      invoiceId,
+      userId,
+    );
+    try {
+      const signer = readPkcs12(certificate, password);
+      return {
+        fileName: fileName.replace(/^teif-/, 'teif-signe-'),
+        xml: signTeif(xml, signer),
+      };
+    } catch (error) {
+      if (error instanceof TeifSignatureError)
+        throw new BadRequestException(error.message);
+      throw error;
+    }
   }
 
   private async find(

@@ -9,18 +9,21 @@ import {
   Post,
   Put,
   Res,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
 import { AuthGuard } from '@nestjs/passport';
-import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiConsumes, ApiTags } from '@nestjs/swagger';
 import type { JwtUser } from '../common/auth.types';
 import { CurrentUser } from '../common/current-user.decorator';
 import { RequirePermission } from '../common/permission.decorator';
 import { PermissionGuard } from '../common/permission.guard';
 import { PermissionNames } from '../database/permissions';
 import { BusinessInvoicesService } from './business-invoices.service';
-import { SaveBusinessInvoiceDto } from './dto';
+import { SaveBusinessInvoiceDto, SignTeifDto } from './dto';
 
 @ApiTags('Factures d’achat et de vente')
 @ApiBearerAuth()
@@ -105,6 +108,42 @@ export class BusinessInvoicesController {
       dossierId,
       invoiceId,
       user.userId,
+    );
+    response.setHeader('Content-Type', 'application/xml; charset=utf-8');
+    response.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${fileName}"`,
+    );
+    response.send(xml);
+  }
+
+  /**
+   * Signs the TEIF file with the company certificate sent in this request.
+   * The certificate and its password are used in memory and never stored.
+   */
+  @Post(':invoiceId/teif/signed')
+  @HttpCode(200)
+  @ApiConsumes('multipart/form-data')
+  @UseInterceptors(
+    FileInterceptor('certificate', { limits: { fileSize: 100_000, files: 1 } }),
+  )
+  @RequirePermission(PermissionNames.BusinessInvoicesManage)
+  async signedTeif(
+    @Param('organizationId', ParseUUIDPipe) organizationId: string,
+    @Param('dossierId', ParseUUIDPipe) dossierId: string,
+    @Param('invoiceId', ParseUUIDPipe) invoiceId: string,
+    @CurrentUser() user: JwtUser,
+    @Body() dto: SignTeifDto,
+    @Res() response: Response,
+    @UploadedFile() certificate?: Express.Multer.File,
+  ) {
+    const { fileName, xml } = await this.service.signedTeifExport(
+      organizationId,
+      dossierId,
+      invoiceId,
+      user.userId,
+      certificate?.buffer,
+      dto.password,
     );
     response.setHeader('Content-Type', 'application/xml; charset=utf-8');
     response.setHeader(

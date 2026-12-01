@@ -171,3 +171,10 @@ export class SaveBusinessInvoiceDto {
   @Type(() => BusinessInvoiceLineDto)
   lines!: BusinessInvoiceLineDto[];
 }
+
+/** Password of the PKCS#12 certificate sent with a TEIF signing request. */
+export class SignTeifDto {
+  @IsString()
+  @MaxLength(256)
+  password!: string;
+}
