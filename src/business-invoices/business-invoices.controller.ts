@@ -91,6 +91,29 @@ export class BusinessInvoicesController {
     response.send(buffer);
   }
 
+  @Get(':invoiceId/teif')
+  @RequirePermission(PermissionNames.BusinessInvoicesView)
+  async teif(
+    @Param('organizationId', ParseUUIDPipe) organizationId: string,
+    @Param('dossierId', ParseUUIDPipe) dossierId: string,
+    @Param('invoiceId', ParseUUIDPipe) invoiceId: string,
+    @CurrentUser() user: JwtUser,
+    @Res() response: Response,
+  ) {
+    const { fileName, xml } = await this.service.teifExport(
+      organizationId,
+      dossierId,
+      invoiceId,
+      user.userId,
+    );
+    response.setHeader('Content-Type', 'application/xml; charset=utf-8');
+    response.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${fileName}"`,
+    );
+    response.send(xml);
+  }
+
   @Post()
   @RequirePermission(PermissionNames.BusinessInvoicesManage)
   create(

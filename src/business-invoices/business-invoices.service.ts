@@ -43,6 +43,7 @@ import {
 import { DossiersService } from '../dossiers/dossiers.service';
 import { FiscalSettingsService } from '../fiscal-settings/fiscal-settings.service';
 import { SaveBusinessInvoiceDto } from './dto';
+import { buildTeifXml, teifProblems } from './teif';
 import { PeriodLockService } from '../period-closing/period-lock.service';
 import { SystemRoleNames } from '../database/permissions';
 import { autoLetterInvoice } from '../common/invoice-lettrage';
@@ -1108,6 +1109,44 @@ export class BusinessInvoicesService {
         credit: balance < 0n ? fromMillimes(-balance) : '0.000',
       };
     });
+  }
+
+  /**
+   * Unsigned TEIF file of a sales invoice, ready to be signed and submitted
+   * to El Fatoora by the issuing company.
+   */
+  async teifExport(
+    organizationId: string,
+    dossierId: string,
+    invoiceId: string,
+    userId: string,
+  ) {
+    const dossier = await this.dossiers.getAccessibleEntity(
+      organizationId,
+      dossierId,
+      userId,
+    );
+    const invoice = await this.get(
+      organizationId,
+      dossierId,
+      invoiceId,
+      userId,
+    );
+    const originalInvoice =
+      invoice.kind === BusinessInvoiceKind.CreditNote &&
+      invoice.originalInvoiceId
+        ? await this.invoices.findOne({
+            where: { id: invoice.originalInvoiceId, organizationId, dossierId },
+            select: { id: true, number: true, invoiceDate: true },
+          })
+        : null;
+    const input = { dossier, invoice, originalInvoice };
+    const problems = teifProblems(input);
+    if (problems.length) throw new BadRequestException(problems[0]);
+    return {
+      fileName: `teif-${invoice.number.replace(/[^\w.-]+/g, '_')}.xml`,
+      xml: buildTeifXml(input),
+    };
   }
 
   private async find(
