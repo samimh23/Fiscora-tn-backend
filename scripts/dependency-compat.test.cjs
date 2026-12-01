@@ -11,7 +11,7 @@ test('patched glob retains the CommonJS sync API used by TypeORM and archiver', 
   for (const consumer of ['typeorm', 'archiver-utils']) {
     const fromConsumer = createRequire(require.resolve(consumer));
     const glob = fromConsumer('glob');
-    assert.equal(fromConsumer('glob/package.json').version, '14.0.2');
+    assert.equal(fromConsumer('glob/package.json').version, '14.0.6');
     assert.deepEqual(glob.sync('*.cjs', { cwd: fixtures }), ['sample.cjs']);
   }
   const { importClassesFromDirectories, importJsonsFromDirectories } = require('typeorm/util/DirectoryExportedClassesLoader');
