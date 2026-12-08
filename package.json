@@ -19,7 +19,7 @@
     "assistant:eval": "ts-node src/dev/evaluate-assistant-rag.ts",
     "assistant:eval:seed": "ts-node src/dev/seed-assistant-rag-eval.ts",
     "platform-admin:grant": "node dist/platform-admin/grant-platform-admin.js",
-    "audit:prod": "npm audit --omit=dev --audit-level=moderate",
+    "audit:prod": "node scripts/audit-prod.cjs",
     "lint": "eslint \"{src,apps,libs,test}/**/*.ts\"",
     "lint:fix": "eslint \"{src,apps,libs,test}/**/*.ts\" --fix",
     "test": "jest",
@@ -79,7 +79,10 @@
     "fast-uri": "3.1.4",
     "glob@>=9": "14.0.6",
     "multer": "$multer",
-    "uuid": "11.1.1"
+    "uuid": "11.1.1",
+    "exceljs": {
+      "unzipper": "0.12.5"
+    }
   },
   "devDependencies": {
     "@eslint/js": "^9.18.0",

@@ -33,6 +33,19 @@ test('archiver still writes ZIP entries discovered by glob', async () => {
   assert.ok(zip.includes(Buffer.from('sample.cjs')));
 });
 
+test('exceljs still writes and loads workbooks with the patched unzipper', async () => {
+  const fromExcel = createRequire(require.resolve('exceljs'));
+  assert.equal(fromExcel('unzipper/package.json').version, '0.12.5');
+  const ExcelJS = require('exceljs');
+  const workbook = new ExcelJS.Workbook();
+  workbook.addWorksheet('Grand livre').addRow(['Montant', 2381]);
+  const buffer = await workbook.xlsx.writeBuffer();
+  // Same call as the document import (documents.service.ts).
+  const loaded = new ExcelJS.Workbook();
+  await loaded.xlsx.load(Uint8Array.from(Buffer.from(buffer)).buffer);
+  assert.deepEqual(loaded.getWorksheet('Grand livre').getRow(1).values.slice(1), ['Montant', 2381]);
+});
+
 test('patched Express parser and Multer accept JSON and bounded multipart uploads', async t => {
   const express = require('express');
   const multer = require('multer');
