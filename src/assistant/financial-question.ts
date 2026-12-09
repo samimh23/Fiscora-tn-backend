@@ -33,23 +33,59 @@ const fields: Array<{ field: string; label: string; patterns: RegExp[] }> = [
   {
     field: 'total_incl_tax',
     label: 'total TTC',
-    patterns: [/\bttc\b/],
+    patterns: [/\bttc\b/, /\bincl(uding)?\.? tax/],
   },
   {
     field: 'subtotal_excl_tax',
     label: 'montant HT',
-    patterns: [/\bht\b/, /hors taxe/],
+    patterns: [/\bht\b/, /hors taxe/, /\bexcl(uding)?\.? tax/, /before tax/],
   },
-  { field: 'tax_amount', label: 'TVA', patterns: [/\btva\b/, /taxe.*valeur/] },
+  {
+    field: 'tax_amount',
+    label: 'TVA',
+    patterns: [/\btva\b/, /taxe.*valeur/, /\bvat\b/],
+  },
   { field: 'fodec_amount', label: 'FODEC', patterns: [/\bfodec\b/] },
-  { field: 'stamp_tax', label: 'timbre fiscal', patterns: [/timbre/] },
+  {
+    field: 'stamp_tax',
+    label: 'timbre fiscal',
+    patterns: [/timbre/, /\bstamp\b/],
+  },
   {
     field: 'amount_due',
     label: 'montant dû',
-    patterns: [/montant.*du/, /reste.*payer/],
+    patterns: [/montant.*du/, /reste.*payer/, /\bamount due\b/],
   },
-  { field: 'total_incl_tax', label: 'total TTC', patterns: [/total.*factur/] },
+  {
+    field: 'total_incl_tax',
+    label: 'total TTC',
+    patterns: [/total.*factur/, /total.*invoices/],
+  },
 ];
+
+const englishMonths: Record<string, number> = {
+  january: 1,
+  february: 2,
+  march: 3,
+  april: 4,
+  may: 5,
+  june: 6,
+  july: 7,
+  august: 8,
+  september: 9,
+  october: 10,
+  november: 11,
+  december: 12,
+};
+
+const ENGLISH_LABELS: Record<string, string> = {
+  total_incl_tax: 'total incl. tax',
+  subtotal_excl_tax: 'amount excl. tax',
+  tax_amount: 'VAT',
+  fodec_amount: 'FODEC',
+  stamp_tax: 'stamp duty',
+  amount_due: 'amount due',
+};
 
 function normalize(value: string) {
   return value
@@ -66,10 +102,16 @@ export function detectFinancialQuestion(
   const monthEntry = Object.entries(months).find(([name]) =>
     normalized.includes(name),
   );
-  const month = monthEntry?.[1] ?? null;
+  const englishMonth = Object.entries(englishMonths).find(([name]) =>
+    // "may" is a month only next to a year: "how may I…" is not May.
+    new RegExp(name === 'may' ? '\\bmay 20\\d{2}\\b' : `\\b${name}\\b`).test(
+      normalized,
+    ),
+  );
+  const month = monthEntry?.[1] ?? englishMonth?.[1] ?? null;
   const count =
-    /\b(combien|nombre)\b/.test(normalized) &&
-    /factur|piece|document/.test(normalized);
+    /\b(combien|nombre|how many|number of)\b/.test(normalized) &&
+    /factur|piece|document|invoice/.test(normalized);
   if (count) {
     return {
       operation: 'COUNT',
@@ -79,7 +121,14 @@ export function detectFinancialQuestion(
       month,
     };
   }
-  if (!/\b(total|somme|cumul|montant)\b/.test(normalized)) return null;
+  const french = /\b(total|somme|cumul|montant)\b/.test(normalized);
+  // In English, "the total of the Nour invoice" is about one document: only
+  // totals over several documents or over a period are computed here.
+  const english =
+    /\b(total|sum|how much)\b/.test(normalized) &&
+    (/\b(invoices|documents|all|overall)\b/.test(normalized) ||
+      ((year !== null || month !== null) && !/\binvoice\b/.test(normalized)));
+  if (!french && !english) return null;
   const match = fields.find((candidate) =>
     candidate.patterns.some((pattern) => pattern.test(normalized)),
   );
@@ -135,20 +184,26 @@ function signedAmount(row: ApprovedExtractionForIndex, field: string) {
   }
 }
 
-function periodLabel(intent: FinancialQuestionIntent) {
-  const monthName = Object.entries(months).find(
+function periodLabel(intent: FinancialQuestionIntent, english = false) {
+  const names = english ? englishMonths : months;
+  const found = Object.entries(names).find(
     ([, value]) => value === intent.month,
   )?.[0];
-  if (monthName && intent.year) return ` pour ${monthName} ${intent.year}`;
-  if (intent.year) return ` pour ${intent.year}`;
-  if (monthName) return ` pour ${monthName}`;
+  const monthName =
+    found && english ? found[0].toUpperCase() + found.slice(1) : found;
+  const word = english ? 'for' : 'pour';
+  if (monthName && intent.year) return ` ${word} ${monthName} ${intent.year}`;
+  if (intent.year) return ` ${word} ${intent.year}`;
+  if (monthName) return ` ${word} ${monthName}`;
   return '';
 }
 
 export function aggregateFinancialQuestion(
   rows: ApprovedExtractionForIndex[],
   intent: FinancialQuestionIntent,
+  language: 'fr' | 'en' | 'ar' = 'fr',
 ): FinancialAggregation | null {
+  const english = language === 'en';
   const matching = rows.filter((row) => {
     const type = row.normalized_data.document_type;
     return (
@@ -159,7 +214,9 @@ export function aggregateFinancialQuestion(
   if (intent.operation === 'COUNT') {
     if (!matching.length) return null;
     return {
-      answer: `Le ${intent.label}${periodLabel(intent)} est de ${matching.length}.`,
+      answer: english
+        ? `The number of documents${periodLabel(intent, true)} is ${matching.length}.`
+        : `Le ${intent.label}${periodLabel(intent)} est de ${matching.length}.`,
       rows: matching,
     };
   }
@@ -178,7 +235,9 @@ export function aggregateFinancialQuestion(
     .map(([code, amount]) => `${fromMillimes(amount)} ${code}`)
     .join(', ');
   return {
-    answer: `Le ${intent.label}${periodLabel(intent)} est de ${formatted}, calculé exactement à partir de ${used.length} pièce(s) validée(s).`,
+    answer: english
+      ? `The ${ENGLISH_LABELS[intent.field!] ?? intent.label}${periodLabel(intent, true)} is ${formatted}, calculated exactly from ${used.length} validated document(s).`
+      : `Le ${intent.label}${periodLabel(intent)} est de ${formatted}, calculé exactement à partir de ${used.length} pièce(s) validée(s).`,
     rows: used,
   };
 }

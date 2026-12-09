@@ -32,6 +32,7 @@ import {
   isProductHelpQuestion,
   type ProductHelpMatch,
 } from './product-help';
+import { withFrenchSearchHints } from './english-query';
 import type { AssistantHistoryQueryDto } from './assistant.dto';
 import {
   isEntityFollowUp,
@@ -227,7 +228,11 @@ export class AssistantService {
         conversationStartedAt,
       );
     }
-    const helpMatches = findProductHelp(question, currentPath, permissions);
+    const helpMatches = findProductHelp(
+      withFrenchSearchHints(question),
+      currentPath,
+      permissions,
+    );
     if (
       isProductHelpQuestion(question, helpMatches, {
         dossierSelected: Boolean(dossierId),
@@ -905,7 +910,11 @@ export class AssistantService {
         organizationId,
         dossierId,
       );
-      const aggregation = aggregateFinancialQuestion(financialSources, intent);
+      const aggregation = aggregateFinancialQuestion(
+        financialSources,
+        intent,
+        language,
+      );
       if (aggregation) {
         const citations: Citation[] = aggregation.rows.map((row, index) => ({
           label: `S${index + 1}`,
@@ -1451,7 +1460,8 @@ export class AssistantService {
       [
         organizationId,
         dossierId,
-        retrievalText,
+        // English questions also search with the French words they stand for.
+        withFrenchSearchHints(retrievalText),
         queryVector,
         sourceId ?? null,
         analysis.codes,

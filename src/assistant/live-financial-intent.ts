@@ -15,7 +15,7 @@ export function isLiveFinancialCandidate(question: string): boolean {
     .toLowerCase();
   // Product instructions still use the existing guides, not live records.
   if (
-    /\b(how to|how do i|comment (?:faire|creer|enregistrer|payer|valider|comptabiliser|utiliser))\b/.test(
+    /\b(how to|how (?:do|can|should) i|where (?:do|can) i|comment (?:faire|creer|enregistrer|payer|valider|comptabiliser|utiliser))\b/.test(
       text,
     )
   )

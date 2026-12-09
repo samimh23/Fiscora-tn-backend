@@ -204,6 +204,60 @@ const entries: ProductHelpEntry[] = [
     ],
   },
   {
+    id: 'period-closing',
+    title: 'Verrouiller une période (clôture mensuelle)',
+    path: '/comptabilite',
+    permission: 'accounting.view',
+    keywords: [
+      'clôture mensuelle',
+      'verrouiller période',
+      'verrouillage',
+      'fermer le mois',
+      'clôturer le mois',
+      'clôture exercice',
+      'rouvrir période',
+    ],
+    summary:
+      'L’onglet Clôture de la Comptabilité vérifie qu’une période est prête, puis la verrouille pour empêcher toute nouvelle écriture sur ce mois.',
+    steps: [
+      'Ouvrez Comptabilité puis l’onglet Clôture.',
+      'Dans Verrouillage des périodes, choisissez l’année et repérez le mois.',
+      'Traitez les contrôles restants: écritures en brouillon, amortissements non comptabilisés, relevés bancaires non rapprochés.',
+      'Cliquez sur Verrouiller puis confirmez. Une période verrouillée peut être rouverte avec Rouvrir.',
+    ],
+    notes: [
+      'La clôture de l’exercice (Clôturer définitivement) ne peut pas être annulée.',
+    ],
+  },
+  {
+    id: 'teif-signature',
+    title: 'Exporter et signer une facture TEIF (El Fatoora)',
+    path: '/factures',
+    permission: 'business_invoices.view',
+    keywords: [
+      'teif',
+      'el fatoora',
+      'facture électronique',
+      'signer teif',
+      'signature électronique',
+      'certificat',
+      'export teif',
+    ],
+    summary:
+      'Une facture de vente validée peut être exportée au format TEIF (XML El Fatoora) et signée avec le certificat de l’entreprise.',
+    steps: [
+      'Ouvrez Factures & règlements et choisissez le dossier.',
+      'Sur une facture de vente validée ou comptabilisée, cliquez sur Export TEIF pour télécharger le fichier XML.',
+      'Pour la signer, cliquez sur Signer TEIF, choisissez le certificat (.p12 ou .pfx) et saisissez son mot de passe.',
+      'Le fichier signé est prêt à être déposé sur El Fatoora; TTN y ajoute ensuite sa référence et le code QR.',
+    ],
+    notes: [
+      'El Fatoora accepte uniquement les certificats délivrés à l’entreprise par TunTrust (ANCE).',
+      'Le matricule fiscal complet du dossier et du client est obligatoire (1234567A/A/M/000).',
+      'Le certificat et son mot de passe ne sont pas conservés par Fiscora.',
+    ],
+  },
+  {
     id: 'invoices',
     title: 'Contrôler les factures et règlements',
     path: '/factures',
@@ -836,6 +890,21 @@ function pathMatches(pattern: string, currentPath: string) {
   return new RegExp(`^${expression}/?$`).test(cleanPath);
 }
 
+/**
+ * Words found in the titles of several guides ("dossier", "client") say
+ * little about which guide is meant. At full weight they made "where is the
+ * profitability of a client file?" open the client file list.
+ */
+const titleWordGuides = new Map<string, number>();
+for (const entry of entries) {
+  for (const token of tokens(entry.title)) {
+    titleWordGuides.set(token, (titleWordGuides.get(token) ?? 0) + 1);
+  }
+}
+function isGenericWord(token: string) {
+  return (titleWordGuides.get(token) ?? 0) >= 3;
+}
+
 export function findProductHelp(
   question: string,
   currentPath: string | undefined,
@@ -855,11 +924,19 @@ export function findProductHelp(
       );
       let score = 0;
       for (const token of questionTokens) {
-        if (titleTokens.has(token)) score += 4;
+        if (titleTokens.has(token)) score += isGenericWord(token) ? 2 : 4;
         else if (contentTokens.has(token)) score += 1.5;
       }
       for (const keyword of entry.keywords) {
-        if (normalizedQuestion.includes(normalizeHelpText(keyword))) score += 5;
+        const normalizedKeyword = normalizeHelpText(keyword);
+        if (
+          !normalizedKeyword.includes(' ') &&
+          isGenericWord(normalizedKeyword)
+        )
+          continue;
+        // The keyword must start a word: "sage" is not in "message".
+        if (` ${normalizedQuestion}`.includes(` ${normalizedKeyword}`))
+          score += 5;
       }
       // “À quoi sert cette page ?” contains almost no domain vocabulary, so
       // the current route must be a strong signal. Explicit task keywords still
@@ -874,7 +951,7 @@ export function findProductHelp(
 
 /** Wording that clearly asks how to use the app, not what a document says. */
 const HOW_TO =
-  /\b(comment|how (do|can|to|should)|where (do|can|is)|ou (se trouve|trouver|puis|est le|aller|cliquer)|a quoi sert|que dois je faire|quelle page|quel menu|cette page|bouton|cliquer|clic|menu|navig\w*|etapes? (pour|a suivre)|tutoriel|mode d.emploi|utiliser fiscora)\b/;
+  /\b(comment|how (do|can|to|should)|where (do|can|is|are)|what does (this|the) [a-z ]{1,40} do|what (is|are) (this|the|these) [a-z ]{1,40} for|which (page|menu|tab|button|screen)|button|click|steps? to|walk me through|ou (se trouve|trouver|puis|est le|aller|cliquer)|a quoi sert|que dois je faire|quelle page|quel menu|cette page|bouton|cliquer|clic|menu|navig\w*|etapes? (pour|a suivre)|tutoriel|mode d.emploi|utiliser fiscora)\b/;
 
 export function isProductHelpQuestion(
   question: string,
@@ -891,7 +968,7 @@ export function isProductHelpQuestion(
   // dossier's data: only explicit how-to wording goes to the guides.
   if (options.dossierSelected) return HOW_TO.test(normalized);
   const asksHow =
-    /\b(comment|ou|page|menu|bouton|clic|navig|utilis|fiscora|site|workflow|etape|how|where)\b/.test(
+    /\b(comment|ou|page|menu|bouton|clic|navig|utilis|fiscora|site|workflow|etape|how|where|button|click|tab|steps?)\b/.test(
       normalized,
     );
   return asksHow || matches[0].score >= 9;
