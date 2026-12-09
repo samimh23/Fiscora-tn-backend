@@ -93,6 +93,11 @@ const GLOSSARY: Array<[RegExp, string]> = [
     /\b(close|closing|lock|locking|lock the period)\b/,
     'clôture verrouiller période',
   ],
+  [
+    /\b(file|filing|submit|declare|declaring|pay|paying)\b[a-z ]{0,20}\btax(es)?\b/,
+    'déposer déclaration mensuelle',
+  ],
+  [/\b(tax filing|taxes)\b/, 'déclaration mensuelle tva'],
   [/\b(vat return|tax returns?|declarations?|returns?)\b/, 'déclaration'],
   [/\bmonthly\b/, 'mensuelle'],
   [/\b(tax calendar|obligations?)\b/, 'obligation calendrier fiscal'],

@@ -15,6 +15,8 @@ import {
   type AccountingKnowledgeChunk,
   type ApprovedExtractionForIndex,
   buildAccountingChunks,
+  outdatedIndexedDocuments,
+  type StoredChunkHash,
 } from './accounting-rag';
 import {
   aggregateFinancialQuestion,
@@ -28,8 +30,11 @@ import {
 } from './live-financial-intent';
 import {
   buildProductHelpContext,
+  orderedProductHelp,
+  permittedProductHelp,
   findProductHelp,
   isProductHelpQuestion,
+  type ProductHelpEntry,
   type ProductHelpMatch,
 } from './product-help';
 import { withFrenchSearchHints } from './english-query';
@@ -246,6 +251,7 @@ export class AssistantService {
         organizationId,
         userId,
         conversationStartedAt,
+        permittedProductHelp(permissions),
       );
     }
     if (dossierId) {
@@ -266,6 +272,7 @@ export class AssistantService {
         organizationId,
         userId,
         conversationStartedAt,
+        permittedProductHelp(permissions),
       );
     }
     throw new BadRequestException(
@@ -537,6 +544,69 @@ export class AssistantService {
       feedback:
         rating === 0 ? null : { rating, comment: comment?.trim() || null },
     };
+  }
+
+  /**
+   * After a deploy that changes the indexed text, queue the confirmed documents
+   * whose stored index is out of date, and drop entries of documents that no
+   * longer exist. The indexing worker then refreshes them: nobody has to click
+   * "Rebuild the index".
+   */
+  async queueOutdatedIndexes(maxDossiers = 500) {
+    const dossiers = await this.dataSource.query<
+      Array<{ organization_id: string; dossier_id: string }>
+    >(
+      `SELECT DISTINCT organization_id, dossier_id
+       FROM accounting.ai_knowledge_chunks
+       WHERE source_type = 'REVIEWED_EXTRACTION'
+       UNION
+       SELECT DISTINCT organization_id, dossier_id
+       FROM accounting.document_extraction_jobs
+       WHERE status = 'VALIDEE' AND normalized_data IS NOT NULL
+       LIMIT $1`,
+      [maxDossiers],
+    );
+    let queued = 0;
+    for (const {
+      organization_id: organizationId,
+      dossier_id: dossierId,
+    } of dossiers) {
+      const approved = await this.approvedExtractions(
+        organizationId,
+        dossierId,
+      );
+      const stored = await this.dataSource.query<StoredChunkHash[]>(
+        `SELECT source_id, chunk_index, content_hash
+         FROM accounting.ai_knowledge_chunks
+         WHERE organization_id = $1 AND dossier_id = $2
+           AND source_type = 'REVIEWED_EXTRACTION'`,
+        [organizationId, dossierId],
+      );
+      await this.dataSource.query(
+        `DELETE FROM accounting.ai_knowledge_chunks
+         WHERE organization_id = $1 AND dossier_id = $2
+           AND source_type = 'REVIEWED_EXTRACTION'
+           AND NOT (source_id = ANY($3::text[]))`,
+        [organizationId, dossierId, approved.map((row) => row.document_id)],
+      );
+      for (const documentId of outdatedIndexedDocuments(approved, stored)) {
+        await this.dataSource.query(
+          `INSERT INTO accounting.ai_indexing_jobs (
+             organization_id, dossier_id, document_id, operation, status,
+             attempt_count, available_at_utc
+           ) VALUES ($1, $2, $3, 'INDEX', 'PENDING', 0, now())
+           ON CONFLICT (document_id) DO UPDATE SET
+             operation = 'INDEX', status = 'PENDING', attempt_count = 0,
+             available_at_utc = now(), lease_expires_at_utc = NULL,
+             worker_id = NULL, last_error = NULL, processed_at_utc = NULL,
+             updated_at_utc = now()
+           WHERE accounting.ai_indexing_jobs.status <> 'PROCESSING'`,
+          [organizationId, dossierId, documentId],
+        );
+        queued += 1;
+      }
+    }
+    return queued;
   }
 
   async indexDocument(
@@ -1085,9 +1155,11 @@ export class AssistantService {
     organizationId: string,
     userId: string,
     conversationStartedAt?: string,
+    catalog: ProductHelpEntry[] = [],
   ) {
     const requestedAt = new Date();
-    const citations: Citation[] = matches.map(({ entry }, index) => ({
+    const guides = orderedProductHelp(matches, catalog);
+    const allCitations: Citation[] = guides.map((entry, index) => ({
       label: `S${index + 1}`,
       chunkId: `product-help:${entry.id}`,
       sourceId: entry.id,
@@ -1096,12 +1168,6 @@ export class AssistantService {
       kind: 'PRODUCT_HELP',
       path: this.resolveHelpPath(entry.path, currentPath, dossierId),
     }));
-    const actions: AssistantAction[] = citations
-      .slice(0, 2)
-      .map((citation) => ({
-        label: `Ouvrir « ${citation.sourceName} »`,
-        path: citation.path!,
-      }));
     const conversationContext = dossierId
       ? await this.recentConversationContext(
           organizationId,
@@ -1112,11 +1178,24 @@ export class AssistantService {
       : undefined;
     const result = await this.vertex.answerProductHelp(
       question,
-      buildProductHelpContext(matches),
+      buildProductHelpContext(matches, catalog),
       currentPath,
       conversationContext,
       detectQuestionLanguage(question),
     );
+    // Show only the guides the answer relies on, not the whole catalog.
+    const cited = new Set(
+      [...result.text.matchAll(/\[S(\d+)\]/g)].map((match) => `S${match[1]}`),
+    );
+    const citations = allCitations.filter((citation) =>
+      cited.has(citation.label),
+    );
+    const actions: AssistantAction[] = citations
+      .slice(0, 2)
+      .map((citation) => ({
+        label: `Ouvrir « ${citation.sourceName} »`,
+        path: citation.path!,
+      }));
     const id = dossierId
       ? await this.recordTurn(
           organizationId,

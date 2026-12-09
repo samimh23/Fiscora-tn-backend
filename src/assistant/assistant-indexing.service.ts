@@ -1,4 +1,9 @@
-import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  OnApplicationBootstrap,
+  OnModuleDestroy,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Interval } from '@nestjs/schedule';
 import { hostname } from 'node:os';
@@ -15,7 +20,9 @@ interface IndexingJob {
 }
 
 @Injectable()
-export class AssistantIndexingService implements OnModuleDestroy {
+export class AssistantIndexingService
+  implements OnApplicationBootstrap, OnModuleDestroy
+{
   private readonly logger = new Logger(AssistantIndexingService.name);
   private readonly workerId = `${hostname()}:${process.pid}:${crypto.randomUUID()}`;
   private running = false;
@@ -29,6 +36,32 @@ export class AssistantIndexingService implements OnModuleDestroy {
 
   onModuleDestroy() {
     this.destroyed = true;
+    if (this.refreshTimer) clearTimeout(this.refreshTimer);
+  }
+
+  private refreshTimer: NodeJS.Timeout | null = null;
+
+  // A new version may index documents differently: refresh the outdated ones
+  // shortly after start-up instead of waiting for someone to rebuild by hand.
+  onApplicationBootstrap() {
+    if (!this.enabled()) return;
+    this.refreshTimer = setTimeout(() => {
+      this.refreshTimer = null;
+      if (this.destroyed) return;
+      void this.assistant
+        .queueOutdatedIndexes()
+        .then((queued) => {
+          if (queued)
+            this.logger.log(`Queued ${queued} outdated document index(es).`);
+        })
+        .catch((error: unknown) =>
+          this.logger.warn(
+            error instanceof Error
+              ? `Outdated index check failed: ${error.message}`
+              : 'Outdated index check failed.',
+          ),
+        );
+    }, 30_000);
   }
 
   @Interval(10_000)

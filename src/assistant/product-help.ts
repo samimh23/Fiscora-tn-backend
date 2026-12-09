@@ -941,7 +941,17 @@ export function findProductHelp(
       // “À quoi sert cette page ?” contains almost no domain vocabulary, so
       // the current route must be a strong signal. Explicit task keywords still
       // outweigh this boost for questions about another page.
-      if (currentPath && pathMatches(entry.path, currentPath)) score += 6;
+      // Every question is typed on the assistant page, so being there says
+      // nothing about wanting the assistant's own guide.
+      const askedFromAssistant =
+        entry.id === 'assistant' &&
+        !/\b(assistant|chatbot)\b/.test(normalizedQuestion);
+      if (
+        currentPath &&
+        pathMatches(entry.path, currentPath) &&
+        !askedFromAssistant
+      )
+        score += 6;
       return { entry, score };
     })
     .filter((match) => match.score >= 3)
@@ -953,6 +963,10 @@ export function findProductHelp(
 const HOW_TO =
   /\b(comment|how (do|can|to|should)|where (do|can|is|are)|what does (this|the) [a-z ]{1,40} do|what (is|are) (this|the|these) [a-z ]{1,40} for|which (page|menu|tab|button|screen)|button|click|steps? to|walk me through|ou (se trouve|trouver|puis|est le|aller|cliquer)|a quoi sert|que dois je faire|quelle page|quel menu|cette page|bouton|cliquer|clic|menu|navig\w*|etapes? (pour|a suivre)|tutoriel|mode d.emploi|utiliser fiscora)\b/;
 
+/** Wording that can only ask how to do something, never what a document says. */
+const STRONG_HOW_TO =
+  /\b(how (do|can|should) (i|we|you)|how to|comment (faire|puis je|peut on|dois je|est ce qu on)|ou (puis je|trouver|se trouve)|where (do|can) (i|we))\b/;
+
 export function isProductHelpQuestion(
   question: string,
   matches: ProductHelpMatch[],
@@ -963,6 +977,9 @@ export function isProductHelpQuestion(
     /\bhow (many|much)\b/g,
     ' ',
   );
+  // "How do I…" is about the app even when no guide keyword matched: the
+  // whole guide catalog is sent to the model, which finds the right one.
+  if (STRONG_HOW_TO.test(normalized)) return true;
   if (!matches.length) return false;
   // With a dossier open, "quelle est la date du document X" is about the
   // dossier's data: only explicit how-to wording goes to the guides.
@@ -974,9 +991,36 @@ export function isProductHelpQuestion(
   return asksHow || matches[0].score >= 9;
 }
 
-export function buildProductHelpContext(matches: ProductHelpMatch[]) {
-  return matches
-    .map(({ entry }, index) => {
+/** The guides a user may read, in their usual order. */
+export function permittedProductHelp(
+  permissions: ReadonlySet<string>,
+): ProductHelpEntry[] {
+  return entries.filter(
+    (entry) => !entry.permission || permissions.has(entry.permission),
+  );
+}
+
+/**
+ * The likely guides first, then every other guide the user may read: the model
+ * picks the one that answers, so an unusual wording never hides the right guide.
+ */
+export function orderedProductHelp(
+  matches: ProductHelpMatch[],
+  catalog: ProductHelpEntry[] = [],
+): ProductHelpEntry[] {
+  const seen = new Set(matches.map(({ entry }) => entry.id));
+  return [
+    ...matches.map(({ entry }) => entry),
+    ...catalog.filter((entry) => !seen.has(entry.id)),
+  ];
+}
+
+export function buildProductHelpContext(
+  matches: ProductHelpMatch[],
+  catalog: ProductHelpEntry[] = [],
+) {
+  return orderedProductHelp(matches, catalog)
+    .map((entry, index) => {
       const notes = entry.notes?.length
         ? `\nPrécautions:\n${entry.notes.map((note) => `- ${note}`).join('\n')}`
         : '';

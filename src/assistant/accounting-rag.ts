@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 export interface ApprovedExtractionForIndex {
   document_id: string;
   original_name: string;
@@ -257,4 +258,40 @@ export function buildAccountingChunks(
   }
 
   return chunks;
+}
+
+export interface StoredChunkHash {
+  source_id: string;
+  chunk_index: number;
+  content_hash: string;
+}
+
+/**
+ * Confirmed documents whose stored index no longer matches the text this
+ * version would write (a new field, a new wording): they need re-indexing.
+ */
+export function outdatedIndexedDocuments(
+  approved: ApprovedExtractionForIndex[],
+  stored: StoredChunkHash[],
+): string[] {
+  const hashes = new Map<string, string>();
+  const counts = new Map<string, number>();
+  for (const item of stored) {
+    hashes.set(
+      `${item.source_id}:${item.chunk_index}`,
+      item.content_hash.trim(),
+    );
+    counts.set(item.source_id, (counts.get(item.source_id) ?? 0) + 1);
+  }
+  return approved
+    .filter((row) => {
+      const chunks = buildAccountingChunks(row);
+      if ((counts.get(row.document_id) ?? 0) !== chunks.length) return true;
+      return chunks.some(
+        (chunk, index) =>
+          hashes.get(`${row.document_id}:${index}`) !==
+          createHash('sha256').update(chunk.content).digest('hex'),
+      );
+    })
+    .map((row) => row.document_id);
 }
