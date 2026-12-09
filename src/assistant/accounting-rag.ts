@@ -79,6 +79,9 @@ function identityLines(row: ApprovedExtractionForIndex) {
     `Numéro: ${display(data.document_number, 'non renseigné')}`,
     `Date d’émission: ${display(data.issue_date, 'non renseignée')}`,
     `Devise: ${display(data.currency, 'TND')}`,
+    ...(present(data.due_date)
+      ? [`Date d’échéance: ${display(data.due_date, '')}`]
+      : []),
     `Période dossier: ${row.period_year ?? 'non renseignée'}-${String(row.period_month ?? 0).padStart(2, '0')}`,
   ];
 }
@@ -100,7 +103,10 @@ export function buildAccountingChunks(
   const supplier = record(data.supplier);
   const customer = record(data.customer);
   if (supplier || customer) {
-    const lines = [...identity.slice(0, 3)];
+    const lines = [
+      ...identity.slice(0, 3),
+      ...identity.filter((line) => line.startsWith('Date d’échéance:')),
+    ];
     if (supplier) {
       lines.push(
         `Fournisseur: ${display(supplier.name, 'non renseigné')}`,

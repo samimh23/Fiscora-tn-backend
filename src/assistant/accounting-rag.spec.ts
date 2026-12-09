@@ -103,3 +103,42 @@ describe('buildAccountingChunks', () => {
     });
   });
 });
+
+describe('due date in the index', () => {
+  const chunksFor = (data: Record<string, unknown>) =>
+    buildAccountingChunks({
+      document_id: 'doc-due',
+      original_name: '03-facture-vente-dar-yasmine.png',
+      category: 'FACTURES_VENTES',
+      period_year: 2026,
+      period_month: 11,
+      normalized_data: {
+        document_type: 'invoice',
+        document_number: 'SC-2026-041',
+        issue_date: '2026-11-10',
+        currency: 'TND',
+        supplier: { name: 'SAFRAN CONSEIL SARL' },
+        customer: { name: 'HÔTEL DAR YASMINE SA' },
+        total_incl_tax: 2381,
+        ...data,
+      },
+    });
+
+  it('states the printed due date next to the document and its customer', () => {
+    const chunks = chunksFor({ due_date: '2026-11-25' });
+    const identity = chunks.find((chunk) => chunk.kind === 'IDENTITY');
+    const parties = chunks.find((chunk) => chunk.kind === 'PARTIES');
+    const totals = chunks.find((chunk) => chunk.kind === 'FINANCIAL_TOTALS');
+    expect(identity?.content).toContain('Date d’échéance: 2026-11-25');
+    expect(parties?.content).toContain('Date d’échéance: 2026-11-25');
+    expect(parties?.content).toContain('Client: HÔTEL DAR YASMINE SA');
+    expect(totals?.content).toContain('Devise: TND');
+  });
+
+  it('adds no due date line when none was read', () => {
+    const chunks = chunksFor({});
+    expect(chunks.map((chunk) => chunk.content).join('\n')).not.toContain(
+      'Date d’échéance',
+    );
+  });
+});
