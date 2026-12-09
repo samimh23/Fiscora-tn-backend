@@ -39,6 +39,7 @@ const INVOICE_TEMPLATE = {
   },
   document_number: 'verbatim-string',
   issue_date: 'verbatim-string',
+  due_date: 'verbatim-string',
   currency: 'verbatim-string',
   gross_subtotal_excl_tax: 'verbatim-string',
   global_discount_amount: 'verbatim-string',

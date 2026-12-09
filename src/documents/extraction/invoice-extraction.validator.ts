@@ -97,6 +97,12 @@ export class InvoiceExtractionValidator {
       );
     }
 
+    // The printed due date drives the invoice due date; a missing one stays missing.
+    const dueDate =
+      this.isoDate(input.due_date) ?? this.additionalDueDate(input);
+    if (dueDate) normalizedData.due_date = dueDate;
+    else delete normalizedData.due_date;
+
     const grossSubtotal = this.amount(input.gross_subtotal_excl_tax);
     const discountAmount = this.amount(input.global_discount_amount);
     let discountRate = this.amount(input.global_discount_rate);
@@ -497,6 +503,21 @@ export class InvoiceExtractionValidator {
 
   private text(value: unknown) {
     return typeof value === 'string' && value.trim() ? value.trim() : null;
+  }
+
+  private additionalDueDate(input: Record<string, unknown>) {
+    if (!Array.isArray(input.additional_fields)) return null;
+    for (const raw of input.additional_fields) {
+      const field = this.record(raw);
+      const label = (this.text(field?.label) ?? '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase();
+      if (!/echeance|due date|date limite|a payer avant/.test(label)) continue;
+      const date = this.isoDate(field?.value);
+      if (date) return date;
+    }
+    return null;
   }
 
   private isoDate(value: unknown) {

@@ -188,6 +188,33 @@ describe('InvoiceExtractionValidator', () => {
     },
   );
 
+  it('keeps the printed due date as an ISO date', () => {
+    const result = validator.validate({
+      document_type: 'invoice',
+      issue_date: '01/11/2026',
+      due_date: '10/11/2026',
+    });
+    expect(result.normalizedData.due_date).toBe('2026-11-10');
+  });
+
+  it('reads the due date from an "Échéance" extra field when the slot is empty', () => {
+    const result = validator.validate({
+      document_type: 'invoice',
+      issue_date: '04/11/2026',
+      additional_fields: [{ label: 'Échéance', value: '19/11/2026' }],
+    });
+    expect(result.normalizedData.due_date).toBe('2026-11-19');
+  });
+
+  it('drops an unreadable due date instead of guessing one', () => {
+    const result = validator.validate({
+      document_type: 'invoice',
+      issue_date: '04/11/2026',
+      due_date: 'à réception',
+    });
+    expect(result.normalizedData).not.toHaveProperty('due_date');
+  });
+
   it.each(['31/04/2024', '29/02/2023', '2024-02-30', '13/13/2024'])(
     'rejects an impossible date %s',
     (printed) => {
