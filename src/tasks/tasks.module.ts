@@ -35,5 +35,6 @@ import { FiscalWorkflowModule } from '../workflow/fiscal-workflow.module';
   ],
   controllers: [TasksController],
   providers: [TasksService, PermissionGuard],
+  exports: [TasksService],
 })
 export class TasksModule {}

@@ -1,4 +1,6 @@
 import { Module } from '@nestjs/common';
+import { ProductivityModule } from '../productivity/productivity.module';
+import { TasksModule } from '../tasks/tasks.module';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AuthModule } from '../auth/auth.module';
 import { PermissionGuard } from '../common/permission.guard';
@@ -22,6 +24,8 @@ import { VertexAiClient } from './vertex-ai.client';
     DossiersModule,
     DocumentsModule,
     FinancialStatementsModule,
+    TasksModule,
+    ProductivityModule,
     TypeOrmModule.forFeature([OrganizationMembership]),
   ],
   controllers: [AssistantController, ContextualAssistantController],

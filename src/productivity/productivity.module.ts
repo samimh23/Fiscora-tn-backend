@@ -31,5 +31,6 @@ import { ProductivityService } from './productivity.service';
   ],
   controllers: [ProductivityController],
   providers: [ProductivityService, PermissionGuard],
+  exports: [ProductivityService],
 })
 export class ProductivityModule {}

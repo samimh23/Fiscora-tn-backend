@@ -10,7 +10,19 @@ import { createHash, randomUUID } from 'node:crypto';
 import { tidyCitations } from './citation-tidy';
 import { DataSource, QueryRunner, Repository } from 'typeorm';
 import { InjectRepository } from '@nestjs/typeorm';
-import { OrganizationMembership } from '../database/entities';
+import { OrganizationMembership, WorkTaskStatus } from '../database/entities';
+import { PermissionNames, SystemRoleNames } from '../database/permissions';
+import { ProductivityService } from '../productivity/productivity.service';
+import { TimeEntryQueryDto } from '../productivity/dto';
+import { TaskQueryDto } from '../tasks/dto';
+import { TasksService } from '../tasks/tasks.service';
+import {
+  buildTeamContext,
+  isTeamFollowUpCandidate,
+  isTeamQuestion,
+  wasTeamAnswer,
+  type TeamTaskFact,
+} from './team-question';
 import { DossiersService } from '../dossiers/dossiers.service';
 import {
   type AccountingKnowledgeChunk,
@@ -163,7 +175,10 @@ export interface Citation {
     | 'PRODUCT_HELP'
     | 'PAYMENT'
     | 'FINANCIAL_REPORT'
-    | 'PARTY_BALANCE';
+    | 'PARTY_BALANCE'
+    | 'TEAM'
+    | 'TASKS'
+    | 'TIME';
   path?: string;
   excerpt?: string;
   pages?: number[];
@@ -187,6 +202,8 @@ export class AssistantService {
     private readonly memberships: Repository<OrganizationMembership>,
     private readonly liveFinancial: LiveFinancialService,
     @Optional() private readonly reranker?: AssistantReranker,
+    @Optional() private readonly tasks?: TasksService,
+    @Optional() private readonly productivity?: ProductivityService,
   ) {
     this.embeddingDimensions = Number(
       this.config.get<string>('VERTEX_AI_EMBEDDING_DIMENSIONS') ?? '768',
@@ -204,7 +221,11 @@ export class AssistantService {
     this.ensureEnabled();
     const membership = await this.memberships.findOne({
       where: { organizationId, userId, isActive: true },
-      relations: { organization: true, role: { rolePermissions: true } },
+      relations: {
+        organization: true,
+        user: true,
+        role: { rolePermissions: true },
+      },
     });
     if (!membership?.organization.isActive) {
       throw new BadRequestException(
@@ -219,6 +240,36 @@ export class AssistantService {
         organizationId,
         dossierId,
         userId,
+      );
+    }
+    // "Does my worker have tasks?", "who works on this file?": the firm's own
+    // records, read with the same rights as the Team, Tasks and Time pages.
+    if (
+      (isTeamQuestion(question) ||
+        (dossierId &&
+          isTeamFollowUpCandidate(question) &&
+          (await this.previousTurnWasTeam(
+            organizationId,
+            dossierId,
+            userId,
+            conversationStartedAt,
+          )))) &&
+      membership.role.name !== SystemRoleNames.ClientPortal &&
+      [
+        PermissionNames.UsersView,
+        PermissionNames.TasksView,
+        PermissionNames.DossiersAssign,
+        PermissionNames.TimeTrackingView,
+      ].some((permission) => permissions.has(permission))
+    ) {
+      return this.answerTeamQuestion(
+        organizationId,
+        userId,
+        membership,
+        permissions,
+        question,
+        dossierId,
+        conversationStartedAt,
       );
     }
     // "How much do we owe X?" is a data question, not a how-to guide.
@@ -489,7 +540,11 @@ export class AssistantService {
           (citation) => citation.kind === 'PRODUCT_HELP',
         )
           ? 'PRODUCT_HELP'
-          : this.answerScope(row.model_name),
+          : (row.citations ?? []).some((citation) =>
+                ['TEAM', 'TASKS', 'TIME'].includes(citation.kind ?? ''),
+              )
+            ? 'TEAM_TASKS'
+            : this.answerScope(row.model_name),
         actions: (row.citations ?? [])
           .filter(
             (citation) => citation.kind === 'PRODUCT_HELP' && citation.path,
@@ -1220,6 +1275,193 @@ export class AssistantService {
       actions,
       model: result.model,
       scope: 'PRODUCT_HELP',
+    };
+  }
+
+  private async previousTurnWasTeam(
+    organizationId: string,
+    dossierId: string,
+    userId: string,
+    conversationStartedAt?: string,
+  ) {
+    const turns = await this.dataSource.query<
+      Array<{ citations: Citation[] | null }>
+    >(
+      `SELECT citations FROM accounting.ai_chat_turns
+       WHERE organization_id = $1 AND dossier_id = $2 AND user_id = $3
+         AND ($4::timestamptz IS NULL OR created_at_utc >= $4)
+       ORDER BY created_at_utc DESC, id DESC LIMIT 1`,
+      [organizationId, dossierId, userId, conversationStartedAt ?? null],
+    );
+    return wasTeamAnswer(turns[0]?.citations ?? null);
+  }
+
+  private async answerTeamQuestion(
+    organizationId: string,
+    userId: string,
+    membership: OrganizationMembership,
+    permissions: ReadonlySet<string>,
+    question: string,
+    dossierId?: string,
+    conversationStartedAt?: string,
+  ) {
+    const requestedAt = new Date();
+    const today = requestedAt.toISOString().slice(0, 10);
+    const dossier = dossierId
+      ? await this.dossiers.getAccessibleEntity(
+          organizationId,
+          dossierId,
+          userId,
+        )
+      : null;
+
+    const members = permissions.has(PermissionNames.UsersView)
+      ? (
+          await this.memberships.find({
+            where: { organizationId, isActive: true },
+            relations: { user: true, role: true },
+            order: { user: { fullName: 'ASC' } },
+          })
+        )
+          .filter((item) => item.role.name !== SystemRoleNames.ClientPortal)
+          .map((item) => ({ name: item.user.fullName, role: item.role.name }))
+      : null;
+
+    const fileTeam =
+      dossierId && permissions.has(PermissionNames.DossiersAssign)
+        ? (await this.dossiers.getAssignments(organizationId, dossierId))
+            .filter((item) => item.isActive)
+            .map((item) => ({
+              name: item.fullName,
+              assignmentRole: item.assignmentRole,
+              cabinetRole: item.cabinetRole,
+            }))
+        : null;
+
+    let openTasks: TeamTaskFact[] | null = null;
+    let doneTasks: TeamTaskFact[] | null = null;
+    if (this.tasks && permissions.has(PermissionNames.TasksView)) {
+      // The Tasks page rules apply: without assign or review rights, a member
+      // only sees their own tasks.
+      const list = async (status: WorkTaskStatus, dueFrom?: string) =>
+        (
+          await this.tasks!.listCabinet(
+            organizationId,
+            userId,
+            Object.assign(new TaskQueryDto(), {
+              status,
+              pageSize: 100,
+              ...(dueFrom ? { dueFrom } : {}),
+            }),
+          )
+        ).items;
+      const monthAgo = new Date(requestedAt.getTime() - 30 * 86_400_000)
+        .toISOString()
+        .slice(0, 10);
+      const [todo, inProgress, review, done] = await Promise.all([
+        list(WorkTaskStatus.Todo),
+        list(WorkTaskStatus.InProgress),
+        list(WorkTaskStatus.ReadyForReview),
+        list(WorkTaskStatus.Completed, monthAgo),
+      ]);
+      openTasks = [...todo, ...inProgress, ...review].sort((left, right) =>
+        left.dueOn.localeCompare(right.dueOn),
+      );
+      doneTasks = done
+        .filter(
+          (task) =>
+            !task.completedAtUtc ||
+            new Date(task.completedAtUtc).toISOString().slice(0, 10) >=
+              monthAgo,
+        )
+        .sort((left, right) =>
+          String(right.completedAtUtc ?? '').localeCompare(
+            String(left.completedAtUtc ?? ''),
+          ),
+        );
+    }
+
+    const monthStart = `${today.slice(0, 7)}-01`;
+    const time =
+      dossierId &&
+      this.productivity &&
+      permissions.has(PermissionNames.TimeTrackingView)
+        ? {
+            from: monthStart,
+            to: today,
+            entries: (
+              await this.productivity.listTimeEntries(
+                organizationId,
+                dossierId,
+                userId,
+                Object.assign(new TimeEntryQueryDto(), {
+                  from: monthStart,
+                  to: today,
+                }),
+              )
+            ).map((entry) => ({
+              fullName: entry.fullName,
+              workDate: entry.workDate,
+              durationMinutes: entry.durationMinutes,
+              status: entry.status,
+              taskTitle: entry.taskTitle,
+              description: entry.description,
+            })),
+          }
+        : null;
+
+    const { context, citations } = buildTeamContext({
+      today,
+      asker: {
+        name: membership.user?.fullName ?? 'Utilisateur',
+        role: membership.role.name,
+      },
+      dossier: dossier ? { id: dossier.id, name: dossier.legalName } : null,
+      members,
+      fileTeam,
+      openTasks,
+      doneTasks,
+      time,
+    });
+    const conversationContext = dossierId
+      ? await this.recentConversationContext(
+          organizationId,
+          dossierId,
+          userId,
+          conversationStartedAt,
+        )
+      : undefined;
+    const result = await this.vertex.answerTeamQuestion(
+      question,
+      context,
+      conversationContext,
+      detectQuestionLanguage(question),
+    );
+    const { text: answer, citations: cited } = tidyCitations(
+      normalizeCitations(result.text),
+      citations,
+      { citedOnly: true },
+    );
+    const id = dossierId
+      ? await this.recordTurn(
+          organizationId,
+          dossierId,
+          userId,
+          question,
+          answer,
+          cited,
+          result.model,
+          result.usage,
+          requestedAt,
+        )
+      : `team:${randomUUID()}`;
+    return {
+      id,
+      answer,
+      citations: cited,
+      actions: [],
+      model: result.model,
+      scope: 'TEAM_TASKS',
     };
   }
 

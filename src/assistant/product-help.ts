@@ -967,6 +967,11 @@ const HOW_TO =
 const STRONG_HOW_TO =
   /\b(how (do|can|should) (i|we|you)|how to|comment (faire|puis je|peut on|dois je|est ce qu on)|ou (puis je|trouver|se trouve)|where (do|can) (i|we))\b/;
 
+/** "How do I…", "comment faire…": a question about using the app. */
+export function isStrongHowTo(question: string) {
+  return STRONG_HOW_TO.test(normalizeHelpText(question));
+}
+
 export function isProductHelpQuestion(
   question: string,
   matches: ProductHelpMatch[],
