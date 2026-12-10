@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createHash, randomUUID } from 'node:crypto';
+import { tidyCitations } from './citation-tidy';
 import { DataSource, QueryRunner, Repository } from 'typeorm';
 import { InjectRepository } from '@nestjs/typeorm';
 import { OrganizationMembership } from '../database/entities';
@@ -1123,17 +1124,20 @@ export class AssistantService {
         language,
         true,
       );
+    // One source per document, numbered in the order the answer cites them;
+    // an answer that found nothing lists no source as its backing.
+    const tidy = tidyCitations(normalizeCitations(result.text), citations);
     // Every amount stated must exist in the passages the model was given.
-    const text = normalizeCitations(result.text);
     const answer =
-      text + amountWarning(unsupportedAmounts(text, context), language);
+      tidy.text +
+      amountWarning(unsupportedAmounts(tidy.text, context), language);
     const id = await this.recordTurn(
       organizationId,
       dossierId,
       userId,
       originalQuestion,
       answer,
-      citations,
+      tidy.citations,
       result.model,
       result.usage,
       requestedAt,
@@ -1141,7 +1145,7 @@ export class AssistantService {
     return {
       id,
       answer,
-      citations,
+      citations: tidy.citations,
       model: result.model,
       scope: 'DOCUMENT',
     };
@@ -1183,12 +1187,12 @@ export class AssistantService {
       conversationContext,
       detectQuestionLanguage(question),
     );
-    // Show only the guides the answer relies on, not the whole catalog.
-    const cited = new Set(
-      [...result.text.matchAll(/\[S(\d+)\]/g)].map((match) => `S${match[1]}`),
-    );
-    const citations = allCitations.filter((citation) =>
-      cited.has(citation.label),
+    // Show only the guides the answer relies on, not the whole catalog,
+    // numbered S1, S2… in the order the answer cites them.
+    const { text: answer, citations } = tidyCitations(
+      normalizeCitations(result.text),
+      allCitations,
+      { citedOnly: true },
     );
     const actions: AssistantAction[] = citations
       .slice(0, 2)
@@ -1202,7 +1206,7 @@ export class AssistantService {
           dossierId,
           userId,
           question,
-          result.text,
+          answer,
           citations,
           result.model,
           result.usage,
@@ -1211,7 +1215,7 @@ export class AssistantService {
       : `product-help:${randomUUID()}`;
     return {
       id,
-      answer: result.text,
+      answer,
       citations,
       actions,
       model: result.model,

@@ -1,6 +1,10 @@
 import { AssistantService } from './assistant.service';
 import type { AssistantReranker } from './reranker';
 
+/** The passages given to the model, in order ("Contenu a1" → a1). */
+const passagesIn = (context: string) =>
+  [...context.matchAll(/Contenu (\w+)/g)].map((match) => match[1]);
+
 describe('AssistantService document retrieval', () => {
   const chunk = (id: string, sourceId: string, extra = {}) => ({
     id,
@@ -131,8 +135,9 @@ describe('AssistantService document retrieval', () => {
       ]),
       10,
     );
+    const [, context] = t.answer.mock.calls[0] as [string, string];
     // Without the cap, doc-a would fill every slot after b1 and push c1 out.
-    expect(result.citations.map((citation) => citation.chunkId)).toEqual([
+    expect(passagesIn(context)).toEqual([
       'b1',
       'a1',
       'a2',
@@ -142,8 +147,13 @@ describe('AssistantService document retrieval', () => {
       'a6',
       'c1',
     ]);
-    const [, context] = t.answer.mock.calls[0] as [string, string];
     expect(context).toMatch(/^\[S1\] doc-b\.pdf/);
+    // The sources shown are one per document, the cited one first.
+    expect(result.citations.map((citation) => citation.sourceId)).toEqual([
+      'doc-b',
+      'doc-a',
+      'doc-c',
+    ]);
   });
 
   it('keeps the hybrid order when the reranker gives up', async () => {
@@ -189,13 +199,12 @@ describe('AssistantService document retrieval', () => {
     );
     expect(t.query.mock.calls[1][0]).toContain('ORDER BY chunk.chunk_index');
     expect(t.query.mock.calls[1][1]).toEqual(['org', 'dossier', 'doc-a', 6]);
-    expect(result.citations.map((citation) => citation.chunkId)).toEqual([
-      'a1',
-      'a2',
-      'a3',
-      'a4',
-      'b1',
-      'c1',
+    const [, context] = t.answer.mock.calls[0] as [string, string];
+    expect(passagesIn(context)).toEqual(['a1', 'a2', 'a3', 'a4', 'b1', 'c1']);
+    expect(result.citations.map((citation) => citation.sourceId)).toEqual([
+      'doc-a',
+      'doc-b',
+      'doc-c',
     ]);
   });
 
