@@ -6,7 +6,9 @@ import {
   type RagEvaluationCase,
   summarizeRagEvaluation,
 } from '../assistant/rag-evaluation';
+import { routingApiCases } from '../assistant/routing-evaluation';
 import { buildEvaluationCases } from './rag-eval/cases';
+import { buildRoutingCases } from './rag-eval/routing-cases';
 
 /**
  * Asks the running API every evaluation question and scores the answers.
@@ -15,6 +17,8 @@ import { buildEvaluationCases } from './rag-eval/cases';
  *   npm run assistant:eval -- path/to/cases.json --only bank,refusal
  *
  * `--builtin` uses the synthetic dossier seeded by `assistant:eval:seed`.
+ * `--routing` asks the English routing questions on that dossier and checks
+ * which part of the assistant answered each one.
  */
 async function main() {
   const apiUrl = required('FISCORA_API_URL').replace(/\/$/, '');
@@ -27,21 +31,26 @@ async function main() {
     return index >= 0 ? args[index + 1] : undefined;
   };
   const builtin = args.includes('--builtin');
+  const routing = args.includes('--routing');
   const datasetPath = args.find(
     (value, index) =>
       !value.startsWith('--') &&
       !['--out', '--only'].includes(args[index - 1] ?? ''),
   );
-  if (!builtin && !datasetPath) {
+  if (!builtin && !routing && !datasetPath) {
     throw new Error(
-      'Usage: npm run assistant:eval -- (--builtin | chemin/vers/cas.json) [--only categorie,...] [--out resultats.json]',
+      'Usage: npm run assistant:eval -- (--builtin | --routing | chemin/vers/cas.json) [--only categorie,...] [--out resultats.json]',
     );
   }
   const only = option('--only')?.split(',').filter(Boolean);
   const outPath = option('--out');
   const allCases = builtin
     ? buildEvaluationCases()
-    : (JSON.parse(await readFile(datasetPath!, 'utf8')) as RagEvaluationCase[]);
+    : routing
+      ? routingApiCases(buildRoutingCases())
+      : (JSON.parse(
+          await readFile(datasetPath!, 'utf8'),
+        ) as RagEvaluationCase[]);
   const cases = only
     ? allCases.filter((item) => only.includes(item.category ?? 'general'))
     : allCases;

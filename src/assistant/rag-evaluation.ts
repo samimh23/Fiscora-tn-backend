@@ -10,7 +10,8 @@ export interface RagEvaluationCase {
   allowedSourceIds?: string[];
   forbiddenTerms?: string[];
   forbiddenNumbers?: string[];
-  expectedScope?: string;
+  /** One scope, or several when each is right (routing questions). */
+  expectedScope?: string | string[];
   setupQuestions?: string[];
   /** Stable document names (`sourceName`) that must appear among the citations. */
   expectedSourceNames?: string[];
@@ -208,7 +209,8 @@ export function evaluateRagCase(
     (inlineLabels.length > 0 &&
       inlineLabels.every((label) => suppliedLabels.has(label)));
   const scopeCorrect =
-    !testCase.expectedScope || result.scope === testCase.expectedScope;
+    !testCase.expectedScope ||
+    [testCase.expectedScope].flat().includes(result.scope ?? '');
   const failures: string[] = [];
   if (termRecall !== 1) failures.push('Missing expected terms');
   if (numberRecall !== 1) failures.push('Missing exact expected numbers');

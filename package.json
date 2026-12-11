@@ -18,6 +18,7 @@
     "demo:accounts": "ts-node src/dev/create-test-accounts.ts",
     "assistant:eval": "ts-node src/dev/evaluate-assistant-rag.ts",
     "assistant:eval:seed": "ts-node src/dev/seed-assistant-rag-eval.ts",
+    "assistant:eval:routing": "ts-node src/dev/evaluate-assistant-routing.ts",
     "platform-admin:grant": "node dist/platform-admin/grant-platform-admin.js",
     "audit:prod": "node scripts/audit-prod.cjs",
     "lint": "eslint \"{src,apps,libs,test}/**/*.ts\"",
