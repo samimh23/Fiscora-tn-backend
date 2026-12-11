@@ -16,10 +16,10 @@ const PEOPLE =
   /\b(workers?|co ?workers?|team ?mates?|team members?|my team|our team|the team|staff|colleagues?|collaborat(or|ors|eur|eurs|rice|rices)|interns?|stagiaires?|equipe|collegues?)\b/;
 
 const WHO_WORKS =
-  /\b(who (is |are )?(work(s|ing)?|handl(es|ing)|manag(es|ing)|in charge|responsible|assigned)|which (team member|colleague|collaborator)|responsible (for|of) (this|the) (file|client|dossier)|qui (travaille|s occupe|gere|est (responsable|affecte|affectee|en charge))|responsable du dossier|en charge du dossier)\b/;
+  /\b(who (is |are |s )?(work(s|ing)?|handl(es|ing)|manag(es|ing)|in charge|responsible|assigned)|which (team member|colleague|collaborator)|responsible (for|of) (this|the) (file|client|dossier)|qui (travaille|s occupe|gere|est (responsable|affecte|affectee|en charge))|responsable du dossier|en charge du dossier)\b/;
 
 const TIME_LOGGED =
-  /\b(timer|time (spent|logged|tracked|entries|entry|sheet)|worked (on|today|this week|this month)|temps (passe|saisi|de travail))\b|\bhours?\b.{0,25}\b(work(ed)?|logg?(ed)?|spen[dt]|track(ed)?)\b|\bheures?\b.{0,25}\b(travaill\w*|saisi\w*|pass\w*)\b/;
+  /\b(timer|time (spent|logged|tracked|entries|entry|sheet)|(logg?ed|tracked|recorded) (any |some |the |our |my )?(time|hours?)|worked (on|today|this week|this month)|temps (passe|saisi|de travail))\b|\bhours?\b.{0,25}\b(work(ed)?|logg?(ed)?|spen[dt]|track(ed)?)\b|\bheures?\b.{0,25}\b(travaill\w*|saisi\w*|pass\w*)\b/;
 
 /** The client company's employees and payroll are not the firm's team. */
 const NOT_THE_FIRM =

@@ -1,5 +1,9 @@
 import { fromMillimes, toMillimes } from '../common/money';
 import type { ApprovedExtractionForIndex } from './accounting-rag';
+import { analyzeQuestion } from './query-filters';
+
+/** Purchases and sales are never added together. */
+export type FinancialSide = 'PURCHASES' | 'SALES';
 
 export interface FinancialQuestionIntent {
   operation: 'SUM' | 'COUNT';
@@ -7,6 +11,8 @@ export interface FinancialQuestionIntent {
   label: string;
   year: number | null;
   month: number | null;
+  /** Only purchases or only sales, when the question names one side. */
+  side?: FinancialSide | null;
 }
 
 export interface FinancialAggregation {
@@ -42,7 +48,7 @@ const fields: Array<{ field: string; label: string; patterns: RegExp[] }> = [
   },
   {
     field: 'tax_amount',
-    label: 'TVA',
+    label: 'montant de TVA',
     patterns: [/\btva\b/, /taxe.*valeur/, /\bvat\b/],
   },
   { field: 'fodec_amount', label: 'FODEC', patterns: [/\bfodec\b/] },
@@ -109,6 +115,13 @@ export function detectFinancialQuestion(
     ),
   );
   const month = monthEntry?.[1] ?? englishMonth?.[1] ?? null;
+  const category = analyzeQuestion(question).filters.category;
+  const side: FinancialSide | null =
+    category === 'FACTURES_ACHATS'
+      ? 'PURCHASES'
+      : category === 'FACTURES_VENTES'
+        ? 'SALES'
+        : null;
   const count =
     /\b(combien|nombre|how many|number of)\b/.test(normalized) &&
     /factur|piece|document|invoice/.test(normalized);
@@ -119,6 +132,7 @@ export function detectFinancialQuestion(
       label: 'nombre de pièces',
       year,
       month,
+      side,
     };
   }
   const french = /\b(total|somme|cumul|montant)\b/.test(normalized);
@@ -127,11 +141,19 @@ export function detectFinancialQuestion(
   const english =
     /\b(total|sum|how much)\b/.test(normalized) &&
     (/\b(invoices|documents|all|overall)\b/.test(normalized) ||
-      ((year !== null || month !== null) && !/\binvoice\b/.test(normalized)));
+      ((year !== null || month !== null || side !== null) &&
+        !/\binvoice\b/.test(normalized)));
   if (!french && !english) return null;
-  const match = fields.find((candidate) =>
-    candidate.patterns.some((pattern) => pattern.test(normalized)),
-  );
+  // "Total sales in March" names no amount: it is the invoices' total. "Le
+  // montant de la facture d'achat X" is about one document, not a total.
+  const sideTotal =
+    side !== null &&
+    (english || /\b(total|somme|cumul)\b/.test(normalized)) &&
+    !/\b(invoice|facture)\b/.test(normalized);
+  const match =
+    fields.find((candidate) =>
+      candidate.patterns.some((pattern) => pattern.test(normalized)),
+    ) ?? (sideTotal ? fields[0] : undefined);
   if (!match) return null;
   return {
     operation: 'SUM',
@@ -139,7 +161,38 @@ export function detectFinancialQuestion(
     label: match.label,
     year,
     month,
+    side,
   };
+}
+
+/** The document's category; structured invoices carry their type. */
+function sideOf(row: ApprovedExtractionForIndex): FinancialSide | null {
+  const type = row.normalized_data.business_invoice_type;
+  if (row.category === 'FACTURES_ACHATS' || type === 'ACHAT')
+    return 'PURCHASES';
+  if (row.category === 'FACTURES_VENTES' || type === 'VENTE') return 'SALES';
+  return null;
+}
+
+const SIDE_TEXT = {
+  PURCHASES: {
+    en: 'purchase invoices',
+    fr: 'factures d’achat',
+    enHeading: 'Purchases',
+    frHeading: 'Achats',
+  },
+  SALES: {
+    en: 'sales invoices',
+    fr: 'factures de vente',
+    enHeading: 'Sales',
+    frHeading: 'Ventes',
+  },
+} as const;
+
+function money(totals: Map<string, bigint>) {
+  return [...totals.entries()]
+    .map(([code, amount]) => `${fromMillimes(amount)} ${code}`)
+    .join(', ');
 }
 
 function issuePeriod(data: Record<string, unknown>) {
@@ -204,40 +257,85 @@ export function aggregateFinancialQuestion(
   language: 'fr' | 'en' | 'ar' = 'fr',
 ): FinancialAggregation | null {
   const english = language === 'en';
+  const side = intent.side ?? null;
   const matching = rows.filter((row) => {
     const type = row.normalized_data.document_type;
     return (
       matchesPeriod(row, intent) &&
+      (!side || sideOf(row) === side) &&
       (type === 'invoice' || type === 'credit_note' || type === undefined)
     );
   });
+  const period = periodLabel(intent, english);
   if (intent.operation === 'COUNT') {
     if (!matching.length) return null;
     return {
       answer: english
-        ? `The number of documents${periodLabel(intent, true)} is ${matching.length}.`
-        : `Le ${intent.label}${periodLabel(intent)} est de ${matching.length}.`,
+        ? `The number of ${side ? SIDE_TEXT[side].en : 'documents'}${period} is ${matching.length}.`
+        : side
+          ? `Le nombre de ${SIDE_TEXT[side].fr}${period} est de ${matching.length}.`
+          : `Le ${intent.label}${period} est de ${matching.length}.`,
       rows: matching,
     };
   }
 
-  const totals = new Map<string, bigint>();
+  // Purchases and sales are summed apart: VAT paid and VAT collected, or what
+  // was bought and what was sold, never make one meaningful total.
+  const groups = new Map<
+    FinancialSide | 'OTHER',
+    { totals: Map<string, bigint>; count: number; creditNotes: boolean }
+  >();
   const used: ApprovedExtractionForIndex[] = [];
   for (const row of matching) {
     const amount = signedAmount(row, intent.field!);
     if (amount === null) continue;
+    const key = sideOf(row) ?? 'OTHER';
+    const group = groups.get(key) ?? {
+      totals: new Map<string, bigint>(),
+      count: 0,
+      creditNotes: false,
+    };
     const code = currency(row);
-    totals.set(code, (totals.get(code) ?? 0n) + amount);
+    group.totals.set(code, (group.totals.get(code) ?? 0n) + amount);
+    group.count += 1;
+    if (row.normalized_data.document_type === 'credit_note')
+      group.creditNotes = true;
+    groups.set(key, group);
     used.push(row);
   }
   if (!used.length) return null;
-  const formatted = [...totals.entries()]
-    .map(([code, amount]) => `${fromMillimes(amount)} ${code}`)
-    .join(', ');
+  const label = english
+    ? (ENGLISH_LABELS[intent.field!] ?? intent.label)
+    : intent.label;
+  if (groups.size === 1) {
+    const [[key, group]] = [...groups.entries()];
+    const named = key === 'OTHER' ? null : SIDE_TEXT[key];
+    return {
+      answer: english
+        ? `The ${label}${named ? ` of ${named.en}` : ''}${period} is ${money(group.totals)}${group.creditNotes ? ' (credit notes deducted)' : ''}, calculated exactly from ${used.length} validated document(s).`
+        : `Le ${label}${named ? ` des ${named.fr}` : ''}${period} est de ${money(group.totals)}${group.creditNotes ? ' (avoirs déduits)' : ''}, calculé exactement à partir de ${used.length} pièce(s) validée(s).`,
+      rows: used,
+    };
+  }
+  const lines = (['PURCHASES', 'SALES', 'OTHER'] as const)
+    .filter((key) => groups.has(key))
+    .map((key) => {
+      const group = groups.get(key)!;
+      const heading =
+        key === 'OTHER'
+          ? english
+            ? 'Other documents'
+            : 'Autres pièces'
+          : SIDE_TEXT[key][english ? 'enHeading' : 'frHeading'];
+      const detail = english
+        ? `${group.count} document(s)${group.creditNotes ? ', credit notes deducted' : ''}`
+        : `${group.count} pièce(s)${group.creditNotes ? ', avoirs déduits' : ''}`;
+      return `- ${heading}${english ? ':' : ' :'} ${money(group.totals)} (${detail})`;
+    });
   return {
     answer: english
-      ? `The ${ENGLISH_LABELS[intent.field!] ?? intent.label}${periodLabel(intent, true)} is ${formatted}, calculated exactly from ${used.length} validated document(s).`
-      : `Le ${intent.label}${periodLabel(intent)} est de ${formatted}, calculé exactement à partir de ${used.length} pièce(s) validée(s).`,
+      ? `The ${label}${period}, calculated exactly from ${used.length} validated document(s):\n${lines.join('\n')}`
+      : `Le ${label}${period}, calculé exactement à partir de ${used.length} pièce(s) validée(s) :\n${lines.join('\n')}`,
     rows: used,
   };
 }

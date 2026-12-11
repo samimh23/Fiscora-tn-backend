@@ -1248,8 +1248,7 @@ export class AssistantService {
           route.invoiceNumber ||
           /\b(supplier|customer|fournisseur|client)\b/i.test(question))
       ) {
-        const answer =
-          'Les totaux filtrés par tiers ne sont pas disponibles ici. Demandez le solde actuel du client/fournisseur, les détails d’une facture précise ou un total global du dossier.';
+        const answer = MESSAGES[language].partyTotalUnavailable;
         const model = 'live-financial-readonly-v1';
         const id = await this.recordTurn(
           organizationId,
@@ -1777,6 +1776,8 @@ export class AssistantService {
           source_path: `/factures?dossierId=${encodeURIComponent(dossierId)}`,
           normalized_data: {
             document_type: invoice.kind === 'AVOIR' ? 'credit_note' : 'invoice',
+            // Purchases and sales are totalled apart.
+            business_invoice_type: invoice.type,
             document_number: invoice.number,
             issue_date: issueDate,
             currency: invoice.currency_code,

@@ -596,6 +596,29 @@ describe('AssistantService live financial integration', () => {
     // The documents lookup, then the recorded turn; never a dossier-wide sum.
     expect(test.query).toHaveBeenCalledTimes(2);
   });
+  it('says so in English when the question is in English', async () => {
+    const test = setup();
+    test.query.mockResolvedValueOnce([]);
+    test.routeLiveFinancialQuestion.mockResolvedValueOnce({
+      operation: 'NONE',
+      partyName: 'MYTEK',
+      partyType: 'SUPPLIER',
+      invoiceNumber: null,
+      paymentReference: null,
+      year: null,
+      unsupportedPeriod: false,
+    });
+    const result = await test.service.ask(
+      'org',
+      'dossier',
+      'user',
+      'What is the total incl. tax for supplier MYTEK?',
+    );
+    expect(result.answer).toBe(
+      'Totals for one supplier or customer are not available here. Ask for their current balance, the details of one invoice, or a total for the whole client file.',
+    );
+    expect(test.liveAnswer).not.toHaveBeenCalled();
+  });
   it('preserves the exact calculator without an AI-routing call for ordinary totals', async () => {
     const test = setup();
     test.query

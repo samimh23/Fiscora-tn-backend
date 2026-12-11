@@ -35,7 +35,7 @@ function plain(value: string) {
 const SUPPLIER = /\b(su+p+l+i?e+rs?|vendors?|fourn?is+eurs?)\b|مزود|مورد/;
 const CUSTOMER = /\b(clients?|customers?|acheteurs?)\b|حريف|حرفاء|عملاء|زبائن/;
 const DOCUMENTS =
-  /\b(documents?|pieces?|factures?|invoices?|achats?|ventes?|avoirs?|releves?|fichiers?|files?)\b|وثائق|وثيقة|فواتير|فاتورة/;
+  /\b(documents?|pieces?|factures?|invoices?|achats?|ventes?|avoirs?|releves?|bank statements|fichiers?|files?)\b|وثائق|وثيقة|فواتير|فاتورة/;
 /** Plural nouns that make "which documents do we have" a full listing. */
 const ALL_DOCUMENTS =
   /\b(documents|pieces|factures|invoices|fichiers|files)\b|وثائق|فواتير/;
@@ -276,7 +276,7 @@ export function answerListing(
 }
 
 const RANKING =
-  /\b(plus cher|plus chers|plus chere|plus gros|plus grosse|plus importants?|principaux|principal|top|biggest|largest|most expensive|highest|classement|ranking|par (?:chaque )?(?:fournisseurs?|clients?)|pour chaque (?:fournisseur|client)|chaque (?:fournisseur|client)|(?:per|by|for each|each) (?:suppliers?|customers?|vendors?))\b|الأكبر|الأغلى|الأهم|لكل (?:مورد|مزود|حريف|عميل)/;
+  /\b(plus cher|plus chers|plus chere|plus gros|plus grosse|plus importants?|principaux|principal|top|biggest|largest|most expensive|most(?! recent)|highest|classement|ranking|par (?:chaque )?(?:fournisseurs?|clients?)|pour chaque (?:fournisseur|client)|chaque (?:fournisseur|client)|(?:per|by|for each|each) (?:suppliers?|customers?|vendors?))\b|الأكبر|الأغلى|الأهم|لكل (?:مورد|مزود|حريف|عميل)/;
 
 function amount(row: ApprovedExtractionForIndex, field: string) {
   const value = row.normalized_data[field];

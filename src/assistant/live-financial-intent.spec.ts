@@ -25,6 +25,10 @@ describe('live financial routing boundaries', () => {
     'Quel est le résumé financier pour 2026 ?',
     'Combien je dois à MYTEK ?',
     'Show invoice A-001',
+    'show me receivables',
+    'List our payables',
+    'Give me the P&L for 2026',
+    'What does the profit and loss say for 2025?',
   ])('recognizes a live-data candidate: %s', (question) => {
     expect(isLiveFinancialCandidate(question)).toBe(true);
   });

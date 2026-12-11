@@ -62,6 +62,14 @@ describe('detectListingQuestion', () => {
       'LIST',
     ],
     ['what the availble documents we have', 'DOCUMENTS', null, 'LIST'],
+    ['show me all the bank statements', 'DOCUMENTS', null, 'LIST'],
+    [
+      'Which supplier do we spend the most with?',
+      'RANKING',
+      'SUPPLIER',
+      'LIST',
+    ],
+    ['Which customer buys the most from us?', 'RANKING', 'CUSTOMER', 'LIST'],
     ['Quels documents avons-nous ?', 'DOCUMENTS', null, 'LIST'],
     ['Liste des factures', 'DOCUMENTS', null, 'LIST'],
     ['كم عدد المزودين؟', 'PARTIES', 'SUPPLIER', 'COUNT'],
@@ -83,8 +91,17 @@ describe('detectListingQuestion', () => {
     'which supplier sold us the phone?',
     'Quel est le total TTC de la facture FAC-24M03LIV-123325 ?',
     'what is the date of the invoice?',
+    // One statement is read; financial statements are the books.
+    "What's the IBAN on our bank statement?",
+    'Show me the financial statements for 2026',
   ])('leaves "%s" to the other tools', (question) => {
     expect(detectListingQuestion(question)).toBeNull();
+  });
+
+  it('does not read "most recent" as a ranking', () => {
+    expect(
+      detectListingQuestion('Which is the most recent supplier invoice?')?.kind,
+    ).not.toBe('RANKING');
   });
 });
 

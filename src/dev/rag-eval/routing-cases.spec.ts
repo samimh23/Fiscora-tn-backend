@@ -23,23 +23,16 @@ const ROUTES: AssistantRoute[] = [
  * its id from this list; a question that breaks is a new miss and fails.
  */
 const KNOWN_MISSES = [
-  'team-who-file',
-  'team-logged-time',
   'team-overloaded',
   'team-finished',
   'team-behind',
   'finance-owe-typo',
   'finance-why-open',
-  'finance-pnl',
   'finance-name-clash',
-  'finance-receivables',
   'guide-sign',
   'guide-vat-rate',
   'guide-vat-deadline',
   'guide-credit-note',
-  'exact-top-supplier',
-  'exact-bank-statements',
-  'exact-sales-march',
   'doc-closing-balance',
   'follow-finance',
   'follow-period',

@@ -21,7 +21,7 @@ export function isLiveFinancialCandidate(question: string): boolean {
   )
     return false;
   return (
-    /\b(owe|owes|owed|owing|unpaid|outstanding|balance|balances|remaining|payment|payments|paid|payable|receivable|supplier|customer|finances?|financial|financiers?|financieres?|profit|profits|revenue|income|expenses|loss|cash|tresorerie|bilan|revenus?|charges|resultat|benefice|perte|solde|soldes|devons|dois|doit|doivent|dettes?|creances?|impayee?s?|reglements?|paiements?|fournisseur|fournisseurs|remboursement)\b/.test(
+    /\b(owe|owes|owed|owing|unpaid|outstanding|balance|balances|remaining|payment|payments|paid|payables?|receivables?|p ?& ?l|pnl|profit and loss|income statement|supplier|customer|finances?|financial|financiers?|financieres?|profit|profits|revenue|income|expenses|loss|cash|tresorerie|bilan|revenus?|charges|resultat|benefice|perte|solde|soldes|devons|dois|doit|doivent|dettes?|creances?|impayee?s?|reglements?|paiements?|fournisseur|fournisseurs|remboursement)\b/.test(
       text,
     ) ||
     /(?:show|voir|affich|consulte|details?|detaille|explique|pourquoi).*(?:facture|invoice)|(?:facture|invoice).*(?:details?|detaille|explique|pourquoi|[a-z0-9]+[-/][a-z0-9]+)/.test(

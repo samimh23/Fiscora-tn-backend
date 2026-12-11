@@ -150,7 +150,7 @@ describe('English totals', () => {
     });
     const result = aggregateFinancialQuestion(rows, intent!, 'en');
     expect(result?.answer).toBe(
-      'The VAT for November 2026 is 426.550 TND, calculated exactly from 2 validated document(s).',
+      'The VAT of purchase invoices for November 2026 is 426.550 TND, calculated exactly from 2 validated document(s).',
     );
   });
 

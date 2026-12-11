@@ -118,6 +118,7 @@ type Messages = {
   followUpWhich: string;
   invoiceReferenceNeeded: string;
   invoiceLookupFailed: (reference: string) => string;
+  partyTotalUnavailable: string;
   ranking: (
     party: 'SUPPLIER' | 'CUSTOMER',
     count: number,
@@ -233,6 +234,8 @@ export const MESSAGES: Record<AnswerLanguage, Messages> = {
       'Pour consulter le solde ou les règlements actuels, indiquez la référence de la facture comptable. Le montant extrait du document ne représente pas nécessairement son solde restant.',
     invoiceLookupFailed: (reference) =>
       `Je n’ai pas pu déterminer une consultation fiable de la facture ${reference}. Reformulez la question avec sa référence. Aucun total global ni ancien montant extrait n’est utilisé à la place.`,
+    partyTotalUnavailable:
+      'Les totaux filtrés par tiers ne sont pas disponibles ici. Demandez le solde actuel du client/fournisseur, les détails d’une facture précise ou un total global du dossier.',
   },
   en: {
     humanReview:
@@ -293,6 +296,8 @@ export const MESSAGES: Record<AnswerLanguage, Messages> = {
       'To see the current balance or payments, give the reference of the accounting invoice. The amount read from the document is not necessarily its remaining balance.',
     invoiceLookupFailed: (reference) =>
       `I could not reliably look up invoice ${reference}. Ask again with its reference. No overall total or earlier extracted amount is used instead.`,
+    partyTotalUnavailable:
+      'Totals for one supplier or customer are not available here. Ask for their current balance, the details of one invoice, or a total for the whole client file.',
   },
   ar: {
     humanReview: 'يبقى التحقق البشري ضرورياً لأي قرار محاسبي أو جبائي.',
@@ -343,5 +348,7 @@ export const MESSAGES: Record<AnswerLanguage, Messages> = {
       'للاطلاع على الرصيد أو الدفعات الحالية، اذكر مرجع الفاتورة المحاسبية. المبلغ المقروء من الوثيقة ليس بالضرورة رصيدها المتبقي.',
     invoiceLookupFailed: (reference) =>
       `تعذّر الاطلاع بشكل موثوق على الفاتورة ${reference}. أعد صياغة السؤال مع مرجعها. لا يُستعمل أي مجموع عام أو مبلغ مستخرج سابقاً بدلاً منها.`,
+    partyTotalUnavailable:
+      'المجاميع الخاصة بمورد أو حريف واحد غير متوفرة هنا. اطلب رصيده الحالي أو تفاصيل فاتورة محددة أو مجموعاً للملف كاملاً.',
   },
 };
