@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   Injectable,
+  Logger,
   NotFoundException,
   Optional,
   ServiceUnavailableException,
@@ -75,9 +76,15 @@ import {
 } from './party-question';
 import {
   answerInWrongLanguage,
+  type AnswerLanguage,
   detectQuestionLanguage,
   MESSAGES,
 } from './assistant-language';
+import {
+  buildSuggestions,
+  SUGGESTION_TEXT,
+  type SuggestionFacts,
+} from './assistant-suggestions';
 import {
   findNamedDocuments,
   mayNameADocument,
@@ -191,6 +198,7 @@ export interface AssistantAction {
 
 @Injectable()
 export class AssistantService {
+  private readonly logger = new Logger(AssistantService.name);
   private readonly embeddingDimensions: number;
 
   constructor(
@@ -330,6 +338,235 @@ export class AssistantService {
     throw new BadRequestException(
       'Je n’ai pas trouvé de guide correspondant. Précisez la page ou choisissez un dossier pour interroger ses données validées.',
     );
+  }
+
+  /**
+   * Questions to click, built from what this user may see in the open client
+   * file and the firm. Every fact is read with the same rights as its page.
+   */
+  async suggestions(
+    organizationId: string,
+    userId: string,
+    dossierId: string | undefined,
+    language: AnswerLanguage,
+  ) {
+    if ((this.config.get<string>('AI_ASSISTANT_ENABLED') ?? 'false') !== 'true')
+      return { suggestions: [] };
+    const membership = await this.memberships.findOne({
+      where: { organizationId, userId, isActive: true },
+      relations: { organization: true, role: { rolePermissions: true } },
+    });
+    if (!membership?.organization.isActive) return { suggestions: [] };
+    const permissions = new Set(
+      membership.role.rolePermissions.map((item) => item.permissionName),
+    );
+    if (dossierId) {
+      await this.dossiers.getAccessibleEntity(
+        organizationId,
+        dossierId,
+        userId,
+      );
+    }
+    const can = (...names: string[]) =>
+      names.every((name) => permissions.has(name));
+    const firmMember = membership.role.name !== SystemRoleNames.ClientPortal;
+    const today = new Date().toISOString().slice(0, 10);
+    // A failed lookup only removes its suggestion.
+    const read = async <T>(enabled: unknown, load: () => Promise<T>) => {
+      if (!enabled) return null;
+      try {
+        return await load();
+      } catch (error) {
+        this.logger.warn(
+          `Suggestion data unavailable: ${error instanceof Error ? error.message : String(error)}`,
+        );
+        return null;
+      }
+    };
+    const taskCount = (query: Partial<TaskQueryDto>) =>
+      this.tasks!.listCabinet(
+        organizationId,
+        userId,
+        Object.assign(new TaskQueryDto(), { page: 1, pageSize: 1, ...query }),
+      ).then((result) => result.total);
+
+    const [
+      balances,
+      invoice,
+      statementYear,
+      documents,
+      lateTasks,
+      fileTeam,
+      timeEntries,
+      members,
+    ] = await Promise.all([
+      read(
+        dossierId &&
+          can(
+            PermissionNames.BusinessInvoicesView,
+            PermissionNames.ThirdPartiesView,
+          ),
+        () =>
+          this.dataSource.query<Array<{ type: string; name: string | null }>>(
+            `SELECT i.type, COALESCE(party.name, i.third_party_name) AS name
+             FROM accounting.business_invoices i
+             LEFT JOIN accounting.third_parties party ON party.id = i.third_party_id
+             WHERE i.organization_id = $1 AND i.dossier_id = $2
+               AND i.kind = 'FACTURE' AND i.status = 'COMPTABILISEE'
+               AND i.outstanding_amount > 0
+             GROUP BY i.type, COALESCE(party.name, i.third_party_name)
+             ORDER BY SUM(i.outstanding_amount) DESC
+             LIMIT 20`,
+            [organizationId, dossierId],
+          ),
+      ),
+      // The most overdue unpaid invoice, else the latest; its number must
+      // name one invoice only.
+      read(
+        dossierId &&
+          can(
+            PermissionNames.BusinessInvoicesView,
+            PermissionNames.PaymentsView,
+          ),
+        () =>
+          this.dataSource.query<Array<{ number: string }>>(
+            `SELECT i.number
+             FROM accounting.business_invoices i
+             WHERE i.organization_id = $1 AND i.dossier_id = $2
+               AND i.kind = 'FACTURE' AND i.status IN ('VALIDEE', 'COMPTABILISEE')
+               AND length(trim(i.number)) BETWEEN 1 AND 40
+               AND NOT EXISTS (
+                 SELECT 1 FROM accounting.business_invoices other
+                 WHERE other.organization_id = i.organization_id
+                   AND other.dossier_id = i.dossier_id
+                   AND UPPER(other.number) = UPPER(i.number) AND other.id <> i.id)
+             ORDER BY
+               CASE WHEN i.outstanding_amount > 0 AND i.due_date < $3::date THEN 0 ELSE 1 END,
+               CASE WHEN i.outstanding_amount > 0 AND i.due_date < $3::date THEN i.due_date END,
+               i.invoice_date DESC NULLS LAST, i.id
+             LIMIT 1`,
+            [organizationId, dossierId, today],
+          ),
+      ),
+      read(dossierId && can(PermissionNames.FinancialStatementsView), () =>
+        this.dataSource.query<Array<{ year: number | null }>>(
+          `SELECT GREATEST(
+             (SELECT MAX(period_year) FROM accounting.financial_statement_snapshots
+              WHERE organization_id = $1 AND dossier_id = $2 AND status = 'DEFINITIF'),
+             (SELECT EXTRACT(YEAR FROM MAX(entry_date))::int FROM accounting.journal_entries
+              WHERE organization_id = $1 AND dossier_id = $2
+                AND status IN ('COMPTABILISEE', 'EXTOURNEE'))
+           ) AS year`,
+          [organizationId, dossierId],
+        ),
+      ),
+      read(dossierId, () =>
+        this.approvedExtractions(organizationId, dossierId!),
+      ),
+      read(
+        firmMember && this.tasks && can(PermissionNames.TasksView),
+        async () => {
+          const late = await taskCount({ overdue: true });
+          if (late) return { late, open: late };
+          const open = await Promise.all(
+            [
+              WorkTaskStatus.Todo,
+              WorkTaskStatus.InProgress,
+              WorkTaskStatus.ReadyForReview,
+            ].map((status) => taskCount({ status })),
+          );
+          return { late: 0, open: open.reduce((sum, item) => sum + item, 0) };
+        },
+      ),
+      read(dossierId && firmMember && can(PermissionNames.DossiersAssign), () =>
+        this.dossiers
+          .getAssignments(organizationId, dossierId!)
+          .then((items) => items.filter((item) => item.isActive).length),
+      ),
+      read(
+        dossierId &&
+          firmMember &&
+          this.productivity &&
+          can(PermissionNames.TimeTrackingView),
+        () =>
+          this.productivity!.listTimeEntries(
+            organizationId,
+            dossierId!,
+            userId,
+            Object.assign(new TimeEntryQueryDto(), {
+              from: `${today.slice(0, 7)}-01`,
+              to: today,
+            }),
+          ).then((entries) => entries.length),
+      ),
+      read(firmMember && can(PermissionNames.UsersView), () =>
+        this.memberships
+          .find({
+            where: { organizationId, isActive: true },
+            relations: { role: true },
+          })
+          .then(
+            (items) =>
+              items.filter(
+                (item) => item.role.name !== SystemRoleNames.ClientPortal,
+              ).length,
+          ),
+      ),
+    ]);
+
+    const invoices = (documents ?? []).filter(
+      (row) =>
+        ['FACTURES_ACHATS', 'FACTURES_VENTES'].includes(row.category) &&
+        row.normalized_data.total_incl_tax !== undefined &&
+        row.normalized_data.total_incl_tax !== null,
+    );
+    const facts: SuggestionFacts = {
+      dossierSelected: Boolean(dossierId),
+      firmMember,
+      supplierOwed: balances?.find((row) => row.type === 'ACHAT')?.name,
+      customerOwing: balances?.find((row) => row.type === 'VENTE')?.name,
+      invoiceNumber: invoice?.[0]?.number,
+      statementYear: statementYear?.[0]?.year ?? null,
+      documentSupplier: this.suggestedDocumentSupplier(
+        documents ?? [],
+        language,
+      ),
+      validatedDocuments: documents?.length ?? 0,
+      validatedInvoices: invoices.length,
+      lateTasks: lateTasks?.late ?? 0,
+      openTasks: lateTasks?.open ?? 0,
+      fileTeam: fileTeam ?? 0,
+      timeEntries: timeEntries ?? 0,
+      teamMembers: members ?? 0,
+    };
+    return { suggestions: buildSuggestions(facts, language, permissions) };
+  }
+
+  /** The supplier with the most validated purchase invoices whose exact total the assistant can give. */
+  private suggestedDocumentSupplier(
+    rows: ApprovedExtractionForIndex[],
+    language: AnswerLanguage,
+  ) {
+    const counts = new Map<string, number>();
+    for (const row of rows) {
+      if (row.category !== 'FACTURES_ACHATS') continue;
+      const supplier = row.normalized_data.supplier;
+      const name =
+        supplier && typeof supplier === 'object' && !Array.isArray(supplier)
+          ? (supplier as Record<string, unknown>).name
+          : null;
+      if (typeof name !== 'string' || !name.trim()) continue;
+      const clean = name.replace(/\s+/g, ' ').trim();
+      counts.set(clean, (counts.get(clean) ?? 0) + 1);
+    }
+    const ranked = [...counts.entries()].sort(
+      (left, right) => right[1] - left[1] || left[0].localeCompare(right[0]),
+    );
+    for (const [name] of ranked.slice(0, 5)) {
+      const question = SUGGESTION_TEXT[language].documentSupplier(name);
+      if (answerPartyTotal(rows, question, language)) return name;
+    }
+    return null;
   }
 
   async reindex(organizationId: string, dossierId: string, userId: string) {

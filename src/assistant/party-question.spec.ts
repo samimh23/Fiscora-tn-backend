@@ -135,8 +135,8 @@ describe('answerListing', () => {
     );
     expect(result?.answer.split('\n')).toEqual([
       '2 pièce(s) d’achat validée(s) en janvier 2026 :',
-      '- FA-1 (fa-1.pdf) — Tunisianet — 2026-01-05 — 119.000 TND TTC [S1]',
-      '- FA-2 (fa-2.pdf) — Garage Hamdi — 2026-01-20 — 119.000 TND TTC [S2]',
+      '- FA-1 (fa-1.pdf) — Tunisianet — 05/01/2026 — 119.000 TND TTC [S1]',
+      '- FA-2 (fa-2.pdf) — Garage Hamdi — 20/01/2026 — 119.000 TND TTC [S2]',
     ]);
   });
 

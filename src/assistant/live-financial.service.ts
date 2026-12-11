@@ -12,6 +12,7 @@ import {
   LIVE_FINANCIAL_TEXT,
   type LiveFinancialText,
 } from './live-financial-text';
+import { displayDate, displayDateTime } from './date-format';
 
 interface PartyMatch {
   id: string | null;
@@ -297,7 +298,7 @@ export class LiveFinancialService {
           display(row.third_party_name),
           row.type,
           row.outstanding_amount,
-          row.due_date ?? t.notProvided,
+          displayDate(row.due_date, t.notProvided),
           citation,
         ),
       );
@@ -361,8 +362,8 @@ export class LiveFinancialService {
     const lines = [
       `${display(invoice.number)} — ${t.invoiceHeadline(invoice.type, invoice.kind, invoice.status)} — ${display(invoice.third_party_name)}. ${source}`,
       t.invoiceDates(
-        invoice.invoice_date,
-        invoice.due_date ?? t.notProvided,
+        displayDate(invoice.invoice_date),
+        displayDate(invoice.due_date, t.notProvided),
         invoice.net_amount,
         invoice.vat_amount,
         invoice.gross_amount,
@@ -424,7 +425,7 @@ export class LiveFinancialService {
     );
     return t.paymentLine(
       display(payment.reference ?? payment.id),
-      payment.payment_date,
+      displayDate(payment.payment_date),
       labels.direction,
       labels.method,
       labels.status,
@@ -434,7 +435,7 @@ export class LiveFinancialService {
       payment.correction_type
         ? {
             type: payment.correction_type,
-            date: payment.correction_date ?? '?',
+            date: displayDate(payment.correction_date, '?'),
             reason: display(payment.correction_reason ?? ''),
           }
         : null,
@@ -521,17 +522,17 @@ export class LiveFinancialService {
       t.summaryHeader(
         display(report.dossier.legalName),
         year,
-        report.period.startsOn,
-        report.period.endsOn,
+        displayDate(report.period.startsOn),
+        displayDate(report.period.endsOn),
         source,
       ),
       t.summarySource(
         report.source === 'SNAPSHOT_DEFINITIF'
           ? t.summaryFinal(
               String(report.snapshot?.version ?? '?'),
-              String(report.snapshot?.finalizedAtUtc ?? '?'),
+              displayDateTime(report.snapshot?.finalizedAtUtc),
             )
-          : t.summaryLive(String(report.generatedAtUtc)),
+          : t.summaryLive(displayDateTime(report.generatedAtUtc)),
         source,
       ),
       t.results(

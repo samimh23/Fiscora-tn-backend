@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { displayDate, displayPeriod } from './date-format';
 export interface ApprovedExtractionForIndex {
   document_id: string;
   original_name: string;
@@ -78,12 +79,12 @@ function identityLines(row: ApprovedExtractionForIndex) {
     `Document: ${row.original_name}`,
     `Type: ${display(data.document_type, row.category)}`,
     `Numéro: ${display(data.document_number, 'non renseigné')}`,
-    `Date d’émission: ${display(data.issue_date, 'non renseignée')}`,
+    `Date d’émission: ${displayDate(data.issue_date, 'non renseignée')}`,
     `Devise: ${display(data.currency, 'TND')}`,
     ...(present(data.due_date)
-      ? [`Date d’échéance: ${display(data.due_date, '')}`]
+      ? [`Date d’échéance: ${displayDate(data.due_date)}`]
       : []),
-    `Période dossier: ${row.period_year ?? 'non renseignée'}-${String(row.period_month ?? 0).padStart(2, '0')}`,
+    `Période dossier: ${displayPeriod(row.period_year, row.period_month, 'non renseignée')}`,
   ];
 }
 
@@ -198,8 +199,8 @@ export function buildAccountingChunks(
       `Banque: ${display(bankStatement.bank_name, 'non renseignée')}`,
       `IBAN / RIB: ${display(bankStatement.iban, 'non renseigné')}`,
       `Numéro de compte: ${display(bankStatement.account_number, 'non renseigné')}`,
-      `Début de période: ${display(bankStatement.period_start, 'non renseigné')}`,
-      `Fin de période: ${display(bankStatement.period_end, 'non renseignée')}`,
+      `Début de période: ${displayDate(bankStatement.period_start, 'non renseigné')}`,
+      `Fin de période: ${displayDate(bankStatement.period_end, 'non renseignée')}`,
       `Solde initial: ${display(bankStatement.opening_balance, 'non renseigné')}`,
       `Solde final: ${display(bankStatement.closing_balance, 'non renseigné')}`,
     ];
@@ -225,8 +226,8 @@ export function buildAccountingChunks(
         lines.push(
           [
             `Opération ${offset + index + 1}`,
-            `date=${display(transaction.transaction_date, 'non renseignée')}`,
-            `valeur=${display(transaction.value_date, 'non renseignée')}`,
+            `date=${displayDate(transaction.transaction_date, 'non renseignée')}`,
+            `valeur=${displayDate(transaction.value_date, 'non renseignée')}`,
             `libellé=${display(transaction.description, 'non renseigné')}`,
             `référence=${display(transaction.reference, 'non renseignée')}`,
             `débit=${display(transaction.debit, 'non renseigné')}`,

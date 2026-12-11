@@ -6,6 +6,7 @@ import {
   namesDocumentReference,
   type RetrievalFilters,
 } from './query-filters';
+import { displayDate } from './date-format';
 
 /**
  * "How many suppliers?", "Liste des clients", "Liste les achats de janvier",
@@ -194,7 +195,7 @@ function listDocuments(
     const parts = [
       number ? `${number} (${row.original_name})` : row.original_name,
       counterpart(row),
-      text(data.issue_date),
+      displayDate(data.issue_date),
       text(data.total_incl_tax)
         ? `${text(data.total_incl_tax)} ${text(data.currency) || 'TND'} TTC`
         : '',
@@ -453,7 +454,7 @@ export function answerPartyTotal(
     const data = row.normalized_data;
     const parts = [
       text(data.document_number) || row.original_name,
-      text(data.issue_date),
+      displayDate(data.issue_date),
       text(data.total_incl_tax)
         ? `${text(data.total_incl_tax)} ${currency} TTC`
         : '',

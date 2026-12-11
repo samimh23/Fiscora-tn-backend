@@ -32,6 +32,17 @@ export class AskAssistantDto {
   conversationStartedAt?: string;
 }
 
+export class AssistantSuggestionsQueryDto {
+  @IsOptional()
+  @IsUUID()
+  dossierId?: string;
+
+  /** The interface language: the questions are written in it. */
+  @IsOptional()
+  @IsIn(['fr', 'en', 'ar'])
+  language: 'fr' | 'en' | 'ar' = 'fr';
+}
+
 export class AssistantHistoryQueryDto {
   @IsOptional()
   @Transform(({ value }) => (value ? Number(value) : undefined))

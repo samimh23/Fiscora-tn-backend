@@ -129,8 +129,8 @@ describe('due date in the index', () => {
     const identity = chunks.find((chunk) => chunk.kind === 'IDENTITY');
     const parties = chunks.find((chunk) => chunk.kind === 'PARTIES');
     const totals = chunks.find((chunk) => chunk.kind === 'FINANCIAL_TOTALS');
-    expect(identity?.content).toContain('Date d’échéance: 2026-11-25');
-    expect(parties?.content).toContain('Date d’échéance: 2026-11-25');
+    expect(identity?.content).toContain('Date d’échéance: 25/11/2026');
+    expect(parties?.content).toContain('Date d’échéance: 25/11/2026');
     expect(parties?.content).toContain('Client: HÔTEL DAR YASMINE SA');
     expect(totals?.content).toContain('Devise: TND');
   });

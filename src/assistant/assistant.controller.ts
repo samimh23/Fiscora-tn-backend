@@ -19,6 +19,7 @@ import {
   AskAssistantDto,
   AssistantFeedbackDto,
   AssistantHistoryQueryDto,
+  AssistantSuggestionsQueryDto,
 } from './assistant.dto';
 import { AssistantService } from './assistant.service';
 
@@ -97,6 +98,21 @@ export class ContextualAssistantController {
       dto.currentPath,
       dto.dossierId,
       dto.conversationStartedAt,
+    );
+  }
+
+  /** Questions to click, built from what the user may see in the open file. */
+  @Get('suggestions')
+  suggestions(
+    @Param('organizationId', ParseUUIDPipe) organizationId: string,
+    @CurrentUser() user: JwtUser,
+    @Query() query: AssistantSuggestionsQueryDto,
+  ) {
+    return this.service.suggestions(
+      organizationId,
+      user.userId,
+      query.dossierId,
+      query.language,
     );
   }
 
