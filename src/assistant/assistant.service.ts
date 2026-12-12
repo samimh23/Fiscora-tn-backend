@@ -14,11 +14,12 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { OrganizationMembership, WorkTaskStatus } from '../database/entities';
 import { PermissionNames, SystemRoleNames } from '../database/permissions';
 import { ProductivityService } from '../productivity/productivity.service';
-import { TimeEntryQueryDto } from '../productivity/dto';
+import { ProfitabilityQueryDto, TimeEntryQueryDto } from '../productivity/dto';
 import { TaskQueryDto } from '../tasks/dto';
 import { TasksService } from '../tasks/tasks.service';
 import {
   buildTeamContext,
+  isProfitabilityQuestion,
   isTeamFollowUpCandidate,
   isTeamQuestion,
   wasTeamAnswer,
@@ -268,6 +269,7 @@ export class AssistantService {
         PermissionNames.TasksView,
         PermissionNames.DossiersAssign,
         PermissionNames.TimeTrackingView,
+        PermissionNames.ProfitabilityView,
       ].some((permission) => permissions.has(permission))
     ) {
       return this.answerTeamQuestion(
@@ -1646,6 +1648,19 @@ export class AssistantService {
           }
         : null;
 
+    // Fees, employer cost and margin, as the Profitability page shows them:
+    // read only when asked, with that page's permission.
+    const profitability = !isProfitabilityQuestion(question)
+      ? undefined
+      : this.productivity && permissions.has(PermissionNames.ProfitabilityView)
+        ? await this.profitabilityFacts(
+            organizationId,
+            userId,
+            today,
+            dossierId,
+          )
+        : null;
+
     const { context, citations } = buildTeamContext({
       today,
       asker: {
@@ -1658,6 +1673,7 @@ export class AssistantService {
       openTasks,
       doneTasks,
       time,
+      profitability,
     });
     const conversationContext = dossierId
       ? await this.recentConversationContext(
@@ -1698,6 +1714,71 @@ export class AssistantService {
       actions: [],
       model: result.model,
       scope: 'TEAM_TASKS',
+    };
+  }
+
+  /** This month, like the Profitability page, then the year to date. */
+  private async profitabilityFacts(
+    organizationId: string,
+    userId: string,
+    today: string,
+    dossierId?: string,
+  ) {
+    const [year, month] = today.split('-').map(Number);
+    const monthEnd = new Date(Date.UTC(year, month, 0))
+      .toISOString()
+      .slice(0, 10);
+    const ranges = [
+      { from: `${today.slice(0, 7)}-01`, to: monthEnd },
+      ...(month > 1 ? [{ from: `${year}-01-01`, to: today }] : []),
+    ];
+    const results = await Promise.all(
+      ranges.map((range) =>
+        this.productivity!.profitability(
+          organizationId,
+          userId,
+          Object.assign(new ProfitabilityQueryDto(), range),
+        ),
+      ),
+    );
+    type FileRow = Extract<
+      (typeof results)[number],
+      { basis: unknown }
+    >['dossiers'][number];
+    return {
+      // No accessible file gives an empty result without the basis.
+      basis:
+        results
+          .map((result) => ('basis' in result ? result.basis : null))
+          .find(Boolean) ?? null,
+      periods: results.map((result) => ({
+        from: result.period.from,
+        to: result.period.to,
+        files: (result.dossiers as FileRow[])
+          .filter((file) => !dossierId || file.dossierId === dossierId)
+          .map((file) => ({
+            name: file.dossierName,
+            approvedHours: file.approvedHours,
+            billableHours: file.billableHours,
+            budgetHours: file.budgetHours,
+            estimatedRevenueNet: file.estimatedRevenueNet,
+            billedRevenueNet: file.billedRevenueNet,
+            collectedRevenueNet: file.collectedRevenueNet,
+            allocatedEmployerCost: file.allocatedEmployerCost,
+            estimatedMargin: file.estimatedMargin,
+            estimatedMarginRate: file.estimatedMarginRate,
+            marginOnBilled: file.marginOnBilled,
+            missingContractFee: file.missingContractFee,
+            missingCostRateCount: file.missingCostRateCount,
+            workers: file.workers.map((worker) => ({
+              fullName: worker.fullName,
+              approvedHours: worker.approvedHours,
+              allocatedEmployerCost: worker.allocatedEmployerCost,
+              allocatedEstimatedRevenue: worker.allocatedEstimatedRevenue,
+              estimatedMargin: worker.estimatedMargin,
+            })),
+          })),
+      })),
     };
   }
 

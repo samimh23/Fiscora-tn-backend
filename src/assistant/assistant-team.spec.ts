@@ -94,7 +94,50 @@ function setup(
       }),
     ),
   };
+  const file = (dossierId: string, dossierName: string) => ({
+    dossierId,
+    dossierName,
+    approvedHours: '4.00',
+    billableHours: '4.00',
+    budgetHours: '10.00',
+    estimatedRevenueNet: '500.000',
+    billedRevenueNet: '0.000',
+    collectedRevenueNet: '0.000',
+    allocatedEmployerCost: '120.000',
+    estimatedMargin: '380.000',
+    estimatedMarginRate: '76.00',
+    marginOnBilled: '-120.000',
+    missingContractFee: false,
+    missingCostRateCount: 0,
+    workers: [
+      {
+        fullName: 'Ahmed Ben Ali',
+        approvedHours: '4.00',
+        allocatedEmployerCost: '120.000',
+        allocatedEstimatedRevenue: '500.000',
+        estimatedMargin: '380.000',
+      },
+    ],
+  });
   const productivity = {
+    profitability: jest.fn(
+      (_org: string, _user: string, range: { from: string; to: string }) =>
+        Promise.resolve({
+          period: { ...range, monthsTouched: 1 },
+          basis: {
+            revenue: 'Honoraires nets hors TVA',
+            estimate: 'Honoraires HT convenus.',
+            cost: 'Coût employeur standard',
+            warning: 'Ne pas évaluer une personne sur ces seuls chiffres.',
+          },
+          totals: {},
+          dossiers: [
+            file('dossier', 'SAFRAN CONSEIL SARL'),
+            file('other', 'AUTRE CLIENT SARL'),
+          ],
+          members: [],
+        }),
+    ),
     listTimeEntries: jest.fn().mockResolvedValue([
       {
         fullName: 'Ahmed Ben Ali',
@@ -185,6 +228,69 @@ describe('team and task questions in the assistant', () => {
     expect(context).toContain(
       'Non visible avec les droits de l’utilisateur : la liste des membres du cabinet, les affectations du dossier, le temps saisi.',
     );
+  });
+
+  it('answers "is the cost justified?" with the file’s fees, cost and margin', async () => {
+    const t = setup({
+      permissions: [...ownerPermissions, 'profitability.view'],
+    });
+    await t.service.askContextual(
+      'org',
+      'user',
+      'does it cost justfied ?',
+      '/assistant',
+      'dossier',
+    );
+    // This month, like the Profitability page, then the year to date.
+    const ranges = t.productivity.profitability.mock.calls.map(
+      ([, , range]) => range,
+    );
+    expect(ranges).toHaveLength(2);
+    expect(ranges[0].from).toMatch(/^\d{4}-\d{2}-01$/);
+    expect(ranges[1].from).toMatch(/^\d{4}-01-01$/);
+    const [, context] = t.vertex.answerTeamQuestion.mock.calls[0] as [
+      string,
+      string,
+    ];
+    expect(context).toContain('Rentabilité');
+    expect(context).toContain('Seuls les temps approuvés comptent.');
+    expect(context).toContain('coût employeur 120.000 TND');
+    expect(context).toContain('marge estimée 380.000 TND (76.00 %)');
+    // Only the open client file.
+    expect(context).toContain('SAFRAN CONSEIL SARL : 4.00 h approuvées');
+    expect(context).not.toContain('AUTRE CLIENT SARL');
+  });
+
+  it('keeps profitability for those allowed to see the Profitability page', async () => {
+    const t = setup({ role: 'Collaborateur', permissions: ['tasks.view'] });
+    await t.service.askContextual(
+      'org',
+      'worker-user',
+      'Is this file profitable?',
+      '/assistant',
+      'dossier',
+    );
+    expect(t.productivity.profitability).not.toHaveBeenCalled();
+    const [, context] = t.vertex.answerTeamQuestion.mock.calls[0] as [
+      string,
+      string,
+    ];
+    expect(context).toContain('la rentabilité');
+    expect(context).not.toContain('marge estimée');
+  });
+
+  it('reads no profitability for other team questions', async () => {
+    const t = setup({
+      permissions: [...ownerPermissions, 'profitability.view'],
+    });
+    await t.service.askContextual(
+      'org',
+      'user',
+      'Which tasks are late?',
+      '/assistant',
+      'dossier',
+    );
+    expect(t.productivity.profitability).not.toHaveBeenCalled();
   });
 
   it('never answers team questions for a client portal account', async () => {

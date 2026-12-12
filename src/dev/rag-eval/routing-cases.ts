@@ -60,6 +60,18 @@ export function buildRoutingCases(): RoutingCase[] {
       expected: 'TEAM',
     },
     {
+      id: 'team-profitable',
+      category: 'team',
+      question: 'Is this file profitable?',
+      expected: 'TEAM',
+    },
+    {
+      id: 'team-cost-justified',
+      category: 'team',
+      question: "Is Worker1's time worth the fee?",
+      expected: 'TEAM',
+    },
+    {
       id: 'team-logged-time',
       category: 'team',
       question: 'Has anyone logged time on this file this week?',

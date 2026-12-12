@@ -1,6 +1,7 @@
 import {
   buildTeamContext,
   frenchDate,
+  isProfitabilityQuestion,
   isTeamFollowUpCandidate,
   isTeamQuestion,
   wasTeamAnswer,
@@ -55,6 +56,37 @@ describe('questions about the firm’s team and work', () => {
     'What items are on the Nour Bureautique invoice?',
     'Quelle est la date d’émission du document TTEL-2026-01-1920 ?',
   ])('"%s" is not a team question', (question) => {
+    expect(isTeamQuestion(question)).toBe(false);
+  });
+
+  it.each([
+    'does it cost justfied ?',
+    'Is the cost of Worker1 justified?',
+    'Is this file profitable?',
+    'Was our time worth the fee on this client?',
+    'What is the margin on this file?',
+    'Are we losing money on this client?',
+    'Which files are the most profitable?',
+    'Is the company profitable for our firm?',
+    'Ce dossier est-il rentable ?',
+    'Quelle est la marge du cabinet sur ce dossier ?',
+  ])('"%s" is a profitability question for the firm', (question) => {
+    expect(isProfitabilityQuestion(question)).toBe(true);
+    expect(isTeamQuestion(question)).toBe(true);
+  });
+
+  it.each([
+    // The client's own results come from its books.
+    'Is the company profitable this year?',
+    'What is our gross margin in 2026?',
+    'What is the net profit for 2026?',
+    'Show me the profit and loss',
+    'La société est-elle rentable ?',
+    // A lawyer's fee invoice is a document of the client file.
+    'How many fee invoices do we have?',
+    'Combien de factures d’honoraires avons-nous ?',
+  ])('"%s" is not about the firm’s profitability', (question) => {
+    expect(isProfitabilityQuestion(question)).toBe(false);
     expect(isTeamQuestion(question)).toBe(false);
   });
 
@@ -197,6 +229,83 @@ describe('team facts as sources', () => {
     ]);
     expect(context).toContain(
       'Non visible avec les droits de l’utilisateur : la liste des membres du cabinet, les affectations du dossier, le temps saisi.',
+    );
+  });
+
+  const profitability: NonNullable<TeamFacts['profitability']> = {
+    basis: {
+      revenue: 'Honoraires nets hors TVA émis et encaissés sur la période',
+      estimate: 'Honoraires HT convenus, proratisés par mois.',
+      cost: 'Coût employeur standard affecté selon les temps approuvés',
+      warning:
+        'Ces indicateurs ne doivent pas être utilisés seuls pour évaluer une personne.',
+    },
+    periods: [
+      {
+        from: '2026-12-01',
+        to: '2026-12-31',
+        files: [
+          {
+            name: 'SAFRAN CONSEIL SARL',
+            approvedHours: '4.00',
+            billableHours: '4.00',
+            budgetHours: '10.00',
+            estimatedRevenueNet: '500.000',
+            billedRevenueNet: '0.000',
+            collectedRevenueNet: '0.000',
+            allocatedEmployerCost: '120.000',
+            estimatedMargin: '380.000',
+            estimatedMarginRate: '76.00',
+            marginOnBilled: '-120.000',
+            missingContractFee: false,
+            missingCostRateCount: 1,
+            workers: [
+              {
+                fullName: 'Ahmed Ben Ali',
+                approvedHours: '4.00',
+                allocatedEmployerCost: '120.000',
+                allocatedEstimatedRevenue: '500.000',
+                estimatedMargin: '380.000',
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+
+  it('adds fees, cost and margin as a Profitability source when asked', () => {
+    const { context, citations } = buildTeamContext({
+      ...facts,
+      profitability,
+    });
+    expect(citations.at(-1)).toMatchObject({
+      sourceName: 'Rentabilité',
+      kind: 'TIME',
+      path: '/rentabilite',
+    });
+    expect(context).toContain('Seuls les temps approuvés comptent.');
+    expect(context).toContain('Période du 01/12/2026 au 31/12/2026 :');
+    expect(context).toContain(
+      '- SAFRAN CONSEIL SARL : 4.00 h approuvées (dont 4.00 h facturables, budget 10.00 h) · honoraires estimés 500.000 TND HT · facturé 0.000 TND HT · encaissé 0.000 TND HT · coût employeur 120.000 TND · marge estimée 380.000 TND (76.00 %)',
+    );
+    expect(context).toContain('1 collaborateur(s) sans taux de coût');
+    expect(context).toContain(
+      '  · Ahmed Ben Ali : 4.00 h approuvées, coût employeur 120.000 TND, honoraires affectés 500.000 TND, marge estimée 380.000 TND',
+    );
+  });
+
+  it('leaves profitability out unless asked, and names it when not allowed', () => {
+    expect(buildTeamContext(facts).context).not.toContain('Rentabilité');
+    const { context, citations } = buildTeamContext({
+      ...facts,
+      profitability: null,
+    });
+    expect(citations.map((item) => item.sourceName)).not.toContain(
+      'Rentabilité',
+    );
+    expect(context).toContain(
+      'Non visible avec les droits de l’utilisateur : la rentabilité.',
     );
   });
 

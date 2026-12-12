@@ -82,6 +82,7 @@ const TEAM_PERMISSIONS = [
   'tasks.view',
   'dossiers.assign',
   'time_tracking.view',
+  'profitability.view',
 ];
 
 const PAYMENT_WORDS =

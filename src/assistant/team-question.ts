@@ -25,6 +25,25 @@ const TIME_LOGGED =
 const NOT_THE_FIRM =
   /\b(salary|salaries|salaire|salaires|payslips?|bulletins?|payroll|paie|cnss|wages?|net pay|brut|personnel costs?|staff (costs?|expenses?|charges?)|charges de personnel)\b|\b(client|company|societe|entreprise)( s)? (workers?|employees?|staff|salaries)\b|\b(workers?|employees?|staff|salaries) (of|de|du|de la) (the |l |la )?(client|company|societe|entreprise)\b|\bhow many (workers|employees) (does|do|did)\b/;
 
+/*
+ * "Is this file profitable?", "was Worker1's time worth the fee?": the firm's
+ * own margin on its client files, as the Profitability page shows it.
+ */
+const PROFITABILITY =
+  /\b(profitab\w*|unprofitable|rentab\w*|non rentable)\b|\bmargins?\b.{0,30}\b(files?|dossiers?|workers?|members?|time|fees?|firm|cabinet)\b|\b(files?|dossiers?|workers?|members?|firm|cabinet)\b.{0,30}\bmargins?\b|\bmarges?\b.{0,30}\b(dossiers?|cabinet|collaborat\w*)\b|\b(costs?|time|hours?|work|fees?)\b.{0,25}\b(justi?f\w*|worth)\b|\bworth (it|the (fees?|cost|money|time))\b|\b(cost rates?|our fees?|fees? (vs|versus|against|compared)|nos honoraires|honoraires (du|de ce) (dossier|cabinet|client))\b|\b(losing|lose|making|make|earn(ing)?) money (on|with)\b/;
+
+/** "Is the company profitable?" is about the client's own results. */
+const CLIENT_RESULTS =
+  /\b(company|societe|entreprise|business|net (profit|income)|gross (profit|margin)|resultat|profit and loss|income statement)\b/;
+const FIRM_SIDE =
+  /\b(files?|dossiers?|workers?|members?|team|fees?|honoraires?|our time|cabinet|firm|worth|justi?f\w*)\b/;
+
+export function isProfitabilityQuestion(question: string) {
+  const text = normalizeHelpText(question);
+  if (!PROFITABILITY.test(text)) return false;
+  return !CLIENT_RESULTS.test(text) || FIRM_SIDE.test(text);
+}
+
 // Arabic is matched on the question as typed.
 const ARABIC_TEAM =
   /مهمة|مهام|المهام|فريق|زميل|زملاء|موظفي المكتب|من يعمل|المسؤول عن الملف|الوقت المسجل|ساعات العمل/;
@@ -39,6 +58,7 @@ export function isTeamQuestion(question: string) {
   if (NOT_THE_FIRM.test(text) || ARABIC_NOT_THE_FIRM.test(question))
     return false;
   return (
+    isProfitabilityQuestion(question) ||
     PEOPLE.test(text) ||
     WHO_WORKS.test(text) ||
     TIME_LOGGED.test(text) ||
@@ -94,6 +114,35 @@ export interface TeamTimeFact {
   description: string | null;
 }
 
+export interface TeamProfitabilityFile {
+  name: string;
+  approvedHours: string;
+  billableHours: string;
+  budgetHours: string;
+  estimatedRevenueNet: string;
+  billedRevenueNet: string;
+  collectedRevenueNet: string;
+  allocatedEmployerCost: string;
+  estimatedMargin: string;
+  estimatedMarginRate: string;
+  marginOnBilled: string;
+  missingContractFee: boolean;
+  missingCostRateCount: number;
+  workers: Array<{
+    fullName: string;
+    approvedHours: string;
+    allocatedEmployerCost: string;
+    allocatedEstimatedRevenue: string;
+    estimatedMargin: string;
+  }>;
+}
+
+export interface TeamProfitabilityPeriod {
+  from: string;
+  to: string;
+  files: TeamProfitabilityFile[];
+}
+
 /** What the asking user may see; null means not visible with their rights. */
 export interface TeamFacts {
   today: string;
@@ -108,6 +157,16 @@ export interface TeamFacts {
   openTasks: TeamTaskFact[] | null;
   doneTasks: TeamTaskFact[] | null;
   time: { from: string; to: string; entries: TeamTimeFact[] } | null;
+  /** Only read for profitability questions; null means not visible. */
+  profitability?: {
+    periods: TeamProfitabilityPeriod[];
+    basis: {
+      revenue: string;
+      estimate: string;
+      cost: string;
+      warning: string;
+    } | null;
+  } | null;
 }
 
 const STATUS: Record<string, string> = {
@@ -208,6 +267,36 @@ function perPersonSummary(tasks: TeamTaskFact[]) {
 const MAX_OPEN = 60;
 const MAX_DONE = 20;
 const MAX_TIME = 40;
+const MAX_PROFIT_FILES = 15;
+
+function money(value: string) {
+  return `${value} TND`;
+}
+
+function profitabilityLines(file: TeamProfitabilityFile) {
+  const parts = [
+    `${file.approvedHours} h approuvées (dont ${file.billableHours} h facturables, budget ${file.budgetHours} h)`,
+    file.missingContractFee
+      ? 'honoraires du contrat non renseignés'
+      : `honoraires estimés ${money(file.estimatedRevenueNet)} HT`,
+    `facturé ${money(file.billedRevenueNet)} HT`,
+    `encaissé ${money(file.collectedRevenueNet)} HT`,
+    `coût employeur ${money(file.allocatedEmployerCost)}`,
+    `marge estimée ${money(file.estimatedMargin)} (${file.estimatedMarginRate} %)`,
+    `marge sur facturé ${money(file.marginOnBilled)}`,
+  ];
+  if (file.missingCostRateCount)
+    parts.push(
+      `${file.missingCostRateCount} collaborateur(s) sans taux de coût : coût sous-estimé`,
+    );
+  return [
+    `- ${file.name} : ${parts.join(' · ')}`,
+    ...file.workers.map(
+      (worker) =>
+        `  · ${worker.fullName} : ${worker.approvedHours} h approuvées, coût employeur ${money(worker.allocatedEmployerCost)}, honoraires affectés ${money(worker.allocatedEstimatedRevenue)}, marge estimée ${money(worker.estimatedMargin)}`,
+    ),
+  ];
+}
 
 /**
  * The read-only facts as numbered sources for the model, each with the page
@@ -337,6 +426,42 @@ export function buildTeamContext(facts: TeamFacts): {
         ],
       });
     } else unavailable.push('le temps saisi');
+  }
+
+  if (facts.profitability !== undefined) {
+    if (facts.profitability) {
+      const { periods, basis } = facts.profitability;
+      blocks.push({
+        sourceId: 'profitability',
+        name: 'Rentabilité',
+        path: '/rentabilite',
+        kind: 'TIME',
+        lines: [
+          'Seuls les temps approuvés comptent.',
+          ...(basis
+            ? [
+                `Revenu : ${basis.revenue}. Estimation : ${basis.estimate} Coût : ${basis.cost}.`,
+                `Attention : ${basis.warning}`,
+              ]
+            : []),
+          ...periods.flatMap((period) => [
+            `Période du ${frenchDate(period.from)} au ${frenchDate(period.to)} :`,
+            ...(period.files.length
+              ? [
+                  ...period.files
+                    .slice(0, MAX_PROFIT_FILES)
+                    .flatMap((file) => profitabilityLines(file)),
+                  ...(period.files.length > MAX_PROFIT_FILES
+                    ? [
+                        `- … et ${period.files.length - MAX_PROFIT_FILES} autre(s) dossier(s).`,
+                      ]
+                    : []),
+                ]
+              : ['- Aucun dossier visible pour vous.']),
+          ]),
+        ],
+      });
+    } else unavailable.push('la rentabilité');
   }
 
   const header = [
