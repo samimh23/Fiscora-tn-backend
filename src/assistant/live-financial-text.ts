@@ -30,6 +30,17 @@ export interface LiveFinancialText {
   customerLine: (due: string, refund: string, source: string) => string;
   balancesNote: string;
   partyScope: string;
+  partialHeader: (party: string | null, at: string, source: string) => string;
+  noPartial: string;
+  partialRow: (
+    number: string,
+    party: string,
+    type: string,
+    paid: string,
+    outstanding: string,
+    due: string,
+    citation: string,
+  ) => string;
   balanceRow: (
     number: string,
     party: string,
@@ -193,6 +204,12 @@ const FR: LiveFinancialText = {
     'Les règlements comptabilisés, avoirs et corrections sont déjà reflétés dans ces soldes. Les chèques enregistrés ne prouvent pas leur encaissement bancaire.',
   partyScope:
     'Périmètre : factures rattachées à ce tiers. Les factures saisies sans tiers lié ne sont pas automatiquement assimilées à ce compte.',
+  partialHeader: (party, at, source) =>
+    `Factures partiellement réglées${party ? ` de « ${party} »` : ' du dossier'}, au ${at}. Factures comptabilisées uniquement; montants comptables en TND. ${source}`,
+  noPartial:
+    'Aucune facture comptabilisée n’est partiellement réglée en ce moment.',
+  partialRow: (number, party, type, paid, outstanding, due, citation) =>
+    `${number} — ${party} — ${type} — réglé ${paid} TND, reste ${outstanding} TND — échéance ${due}. ${citation}`,
   balanceRow: (number, party, type, outstanding, due, citation) =>
     `${number} — ${party} — ${type} — solde signé ${outstanding} TND — échéance ${due}. ${citation}`,
   moreInvoices: (total, source) =>
@@ -331,6 +348,11 @@ const EN: LiveFinancialText = {
     'Posted payments, credit notes and corrections are already included in these balances. A recorded cheque does not prove that the bank has cashed it.',
   partyScope:
     'Scope: invoices linked to this third party. Invoices entered without a linked third party are not added to this account automatically.',
+  partialHeader: (party, at, source) =>
+    `Partially paid invoices${party ? ` of “${party}”` : ' of the file'}, at ${at}. Posted invoices only; accounting amounts in TND. ${source}`,
+  noPartial: 'No posted invoice is partially paid right now.',
+  partialRow: (number, party, type, paid, outstanding, due, citation) =>
+    `${number} — ${party} — ${type} — paid ${paid} TND, ${outstanding} TND still due — due ${due}. ${citation}`,
   balanceRow: (number, party, type, outstanding, due, citation) =>
     `${number} — ${party} — ${type} — signed balance ${outstanding} TND — due ${due}. ${citation}`,
   moreInvoices: (total, source) =>
@@ -461,6 +483,11 @@ const AR: LiveFinancialText = {
     'الدفعات المرحّلة وفواتير التعديل والتصحيحات محتسبة في هذه الأرصدة. الشيك المسجّل لا يثبت صرفه من البنك.',
   partyScope:
     'النطاق: الفواتير المرتبطة بهذا الطرف. الفواتير المسجّلة دون طرف مرتبط لا تُضاف تلقائياً إلى هذا الحساب.',
+  partialHeader: (party, at, source) =>
+    `الفواتير المدفوعة جزئياً${party ? ` لـ «${party}»` : ' للملف'} في ${at}. الفواتير المرحّلة فقط؛ المبالغ المحاسبية بالدينار. ${source}`,
+  noPartial: 'لا توجد حالياً فاتورة مرحّلة مدفوعة جزئياً.',
+  partialRow: (number, party, type, paid, outstanding, due, citation) =>
+    `${number} — ${party} — ${type} — المدفوع ${paid} دينار، الباقي ${outstanding} دينار — الاستحقاق ${due}. ${citation}`,
   balanceRow: (number, party, type, outstanding, due, citation) =>
     `${number} — ${party} — ${type} — الرصيد ${outstanding} دينار — الاستحقاق ${due}. ${citation}`,
   moreInvoices: (total, source) =>

@@ -108,6 +108,12 @@ export function buildRoutingCases(): RoutingCase[] {
 
     // Live figures: balances, invoices and payments, yearly statements.
     {
+      id: 'finance-partial',
+      category: 'finance',
+      question: 'do we have partial payments ?',
+      expected: 'LIVE_FINANCE',
+    },
+    {
       id: 'finance-owe',
       category: 'finance',
       question: 'How much do we owe Garage Hamdi Auto?',

@@ -1,4 +1,5 @@
 import {
+  asksPartialPayments,
   isLiveFinancialFollowUp,
   assertRouteReferencesQuestion,
   isLiveFinancialCandidate,
@@ -29,8 +30,29 @@ describe('live financial routing boundaries', () => {
     'List our payables',
     'Give me the P&L for 2026',
     'What does the profit and loss say for 2025?',
+    'do we have partial payments ?',
+    'Which invoices are partially settled?',
   ])('recognizes a live-data candidate: %s', (question) => {
     expect(isLiveFinancialCandidate(question)).toBe(true);
+  });
+
+  it.each([
+    'do we have partial payments ?',
+    'Which invoices are partially paid?',
+    'Show the partly paid invoices',
+    'Quelles factures sont partiellement réglées ?',
+    'Avons-nous des paiements partiels ?',
+  ])('recognizes a partial-payment question: %s', (question) => {
+    expect(asksPartialPayments(question)).toBe(true);
+  });
+
+  it.each([
+    'Which invoices are still unpaid?',
+    'How much do we owe MYTEK?',
+    'Is the invoice paid?',
+    'Show a partial list of suppliers',
+  ])('keeps other payment questions as they are: %s', (question) => {
+    expect(asksPartialPayments(question)).toBe(false);
   });
   it('recognizes a short explicit clarification reply', () => {
     expect(isLiveFinancialFollowUp('2026')).toBe(true);

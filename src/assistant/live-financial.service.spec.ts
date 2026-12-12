@@ -217,6 +217,7 @@ describe('LiveFinancialService balances', () => {
       'MYTEK',
       'MF123',
       'SUPPLIER',
+      null,
     ]);
     expect(result.answer).toContain('sans tiers lié');
   });
@@ -241,6 +242,7 @@ describe('LiveFinancialService balances', () => {
       'MYTEK',
       'MF123',
       'SUPPLIER',
+      null,
     ]);
     expect(test.query.mock.calls[1][0]).toContain(
       'third_party_id IS NULL AND third_party_name=$5',
@@ -497,6 +499,40 @@ describe('LiveFinancialService answer language', () => {
     );
     expect(result.answer).toBe(
       'No third party or posted invoice name matches “steg” in this file. Check the name; this does not mean the balance is zero.',
+    );
+  });
+
+  it('lists only partly paid invoices, with what was paid and what is left', async () => {
+    const test = setup();
+    test.query.mockResolvedValueOnce([balance]);
+    const result = await test.service.answer(
+      'org',
+      'dossier',
+      'user',
+      { ...baseIntent, settlement: 'PARTIALLY_PAID' },
+      'en',
+    );
+    const [sql, params] = test.query.mock.calls[0];
+    expect(sql).toContain('AND ($8::text IS NULL OR settlement_status=$8)');
+    expect(params[7]).toBe('PARTIELLEMENT_REGLEE');
+    expect(result.answer).toContain('Partially paid invoices of the file');
+    expect(result.answer).toContain(
+      'A-001 — MYTEK — ACHAT — paid 50.000 TND, 60.000 TND still due — due 30/09/2026.',
+    );
+  });
+
+  it('says so when no invoice is partly paid', async () => {
+    const test = setup();
+    test.query.mockResolvedValueOnce([]);
+    const result = await test.service.answer(
+      'org',
+      'dossier',
+      'user',
+      { ...baseIntent, settlement: 'PARTIALLY_PAID' },
+      'en',
+    );
+    expect(result.answer).toContain(
+      'No posted invoice is partially paid right now.',
     );
   });
 

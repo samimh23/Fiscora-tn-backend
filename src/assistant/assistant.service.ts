@@ -40,6 +40,7 @@ import {
 import { VertexAiClient } from './vertex-ai.client';
 import { LiveFinancialService } from './live-financial.service';
 import {
+  asksPartialPayments,
   isLiveFinancialCandidate,
   isLiveFinancialFollowUp,
 } from './live-financial-intent';
@@ -1185,10 +1186,25 @@ export class AssistantService {
       !sourceId &&
       (isLiveFinancialCandidate(question) || clarificationContext)
     ) {
-      const route = await this.vertex.routeLiveFinancialQuestion(
+      const routed = await this.vertex.routeLiveFinancialQuestion(
         question,
         clarificationContext,
       );
+      // "Do we have partial payments?": the open invoices, only those partly
+      // paid. Decided here, never left to the model.
+      const route =
+        asksPartialPayments(question) &&
+        !invoiceReference &&
+        (routed.operation === 'NONE' || routed.operation === 'BALANCES')
+          ? {
+              ...routed,
+              operation: 'BALANCES' as const,
+              ...(routed.operation === 'NONE'
+                ? { year: null, unsupportedPeriod: false }
+                : {}),
+              settlement: 'PARTIALLY_PAID' as const,
+            }
+          : routed;
       if (
         invoiceReference &&
         (route.operation !== 'INVOICE_DETAILS' ||

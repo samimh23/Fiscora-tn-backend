@@ -357,6 +357,40 @@ describe('AssistantService source-aware follow-ups', () => {
     expect(t.liveAnswer).not.toHaveBeenCalled();
     expect(t.query).toHaveBeenCalledTimes(2);
   });
+
+  it('answers "do we have partial payments?" from the partly paid open invoices', async () => {
+    const t = setup();
+    t.query.mockResolvedValue([{ id: 'turn' }]);
+    t.routeLiveFinancialQuestion.mockResolvedValueOnce({
+      operation: 'NONE',
+      partyName: null,
+      partyType: 'ANY',
+      invoiceNumber: null,
+      paymentReference: null,
+      year: 2026,
+      unsupportedPeriod: true,
+    });
+    const result = await t.service.ask(
+      'org',
+      'dossier',
+      'user',
+      'do we have partial payments ?',
+    );
+    expect(result.scope).toBe('LIVE_FINANCIAL');
+    expect(t.liveAnswer).toHaveBeenCalledWith(
+      'org',
+      'dossier',
+      'user',
+      expect.objectContaining({
+        operation: 'BALANCES',
+        settlement: 'PARTIALLY_PAID',
+        year: null,
+        unsupportedPeriod: false,
+      }),
+      'en',
+    );
+    expect(t.embed).not.toHaveBeenCalled();
+  });
 });
 
 describe('AssistantService financial source deduplication', () => {

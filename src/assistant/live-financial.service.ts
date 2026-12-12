@@ -239,6 +239,7 @@ export class LiveFinancialService {
             AND COALESCE(third_party_tax_identifier,'')=$6))
          AND ($7='ANY' OR type=CASE WHEN $7='SUPPLIER' THEN 'ACHAT' ELSE 'VENTE' END)
          AND outstanding_amount<>0
+         AND ($8::text IS NULL OR settlement_status=$8)
        ORDER BY i.due_date ASC NULLS LAST, i.invoice_date ASC, i.id LIMIT 31`,
       [
         organizationId,
@@ -248,8 +249,10 @@ export class LiveFinancialService {
         party?.name ?? '',
         party?.tax_identifier ?? '',
         intent.partyType,
+        intent.settlement === 'PARTIALLY_PAID' ? 'PARTIELLEMENT_REGLEE' : null,
       ],
     );
+    const partial = intent.settlement === 'PARTIALLY_PAID';
     const citations: Citation[] = [];
     const source = this.cite(
       citations,
@@ -260,13 +263,15 @@ export class LiveFinancialService {
     );
     // Balances use canonical outstanding_amount. Never subtract payments or credit notes again.
     const totals = rows[0];
+    const header = partial ? t.partialHeader : t.balancesHeader;
     const lines = [
-      t.balancesHeader(
+      header(
         party ? display(party.name) : null,
         new Date().toISOString(),
         source,
       ),
     ];
+    if (partial && !rows.length) lines.push(t.noPartial);
     if (intent.partyType !== 'CUSTOMER')
       lines.push(
         t.supplierLine(
@@ -292,15 +297,26 @@ export class LiveFinancialService {
         row.id,
         t.invoice(row.number),
       );
+      // A partly paid invoice says how much was paid and what is left.
       lines.push(
-        t.balanceRow(
-          display(row.number),
-          display(row.third_party_name),
-          row.type,
-          row.outstanding_amount,
-          displayDate(row.due_date, t.notProvided),
-          citation,
-        ),
+        Number(row.paid_amount) > 0 && Number(row.outstanding_amount) > 0
+          ? t.partialRow(
+              display(row.number),
+              display(row.third_party_name),
+              row.type,
+              row.paid_amount,
+              row.outstanding_amount,
+              displayDate(row.due_date, t.notProvided),
+              citation,
+            )
+          : t.balanceRow(
+              display(row.number),
+              display(row.third_party_name),
+              row.type,
+              row.outstanding_amount,
+              displayDate(row.due_date, t.notProvided),
+              citation,
+            ),
       );
     }
     if (Number(totals?.record_count ?? 0) > 30)
